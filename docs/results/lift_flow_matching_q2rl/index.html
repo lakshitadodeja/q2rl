@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Two-seed results for a flow-matching policy with Q2RL on RoboMimic Lift. Includes the full online evaluations and checkpoint screening results.">
+  <title>Lift results | Flow Matching + Q2RL</title>
+  <link rel="stylesheet" href="report.css">
+  <script src="series.js" defer></script>
+  <script src="report.js" defer></script>
+</head>
+<body>
+<main>
+  <nav aria-label="Report sections">
+    <span>Q2RL / RoboMimic Lift</span>
+    <div><a href="#results">Results</a><a href="#checkpoints">Checkpoints</a><a href="#evaluations">Evaluations</a><a href="#setup">Setup</a></div>
+  </nav>
+  <header class="hero">
+    <div>
+      <h1>Flow Matching + Q2RL reaches 100% on Lift</h1>
+      <p class="context">Low-dimensional observations · 200 demonstrations · seeds 0 and 10</p>
+      <p class="lead">The frozen epoch-8 flow-matching policy succeeded in <strong>50 of 100</strong> independent rollouts. With Q2RL, both seeds reached <strong>20 of 20</strong> successes at 100k online steps and again at the final evaluation.</p>
+    </div>
+    <dl class="readout" aria-label="Key results">
+      <div><dt>Frozen FMP · epoch 8</dt><dd>50%</dd><dd class="readout-note">50 of 100 rollouts</dd></div>
+      <div><dt>First Q2RL evaluation</dt><dd>50%</dd><dd class="readout-note">Each seed at 20k</dd></div>
+      <div><dt>First 20/20 evaluation</dt><dd>100k</dd><dd class="readout-note">Online steps, both seeds</dd></div>
+      <div><dt>Final Q2RL evaluation</dt><dd>100%</dd><dd class="readout-note">Each seed at 500k</dd></div>
+    </dl>
+  </header>
+
+  <section class="panel feature" id="results" aria-labelledby="success-title">
+    <h2 id="success-title">Evaluation success rate</h2>
+    <div class="chart" data-chart="success"></div>
+    <p class="caption">Each point uses 20 episodes. The reference line is the independent frozen FMP evaluation. Q2RL evaluations begin at 20k online steps.</p>
+  </section>
+  <div class="chart-grid">
+    <section class="panel" aria-labelledby="share-title">
+      <h2 id="share-title">FMP actions selected by Q2RL</h2>
+      <div class="chart" data-chart="share"></div>
+      <p class="caption">Share of evaluation steps using the FMP candidate action.</p>
+    </section>
+    <section class="panel" aria-labelledby="length-title">
+      <h2 id="length-title">Mean episode length</h2>
+      <div class="chart" data-chart="length"></div>
+      <p class="caption">Rollouts end on success or after 300 environment steps.</p>
+    </section>
+    <section class="panel" aria-labelledby="q-title">
+      <h2 id="q-title">Q scores during evaluation</h2>
+      <div class="chart" data-chart="q"></div>
+      <p class="caption">The gate compares the RL action’s critic score with the FMP value estimate, logged as <code>bc_q</code>.</p>
+    </section>
+    <section class="panel" aria-labelledby="return-title">
+      <h2 id="return-title">Mean evaluation return</h2>
+      <div class="chart" data-chart="return"></div>
+      <p class="caption">Average episode return under the evaluation reward.</p>
+    </section>
+  </div>
+  <section class="panel feature" aria-labelledby="warmup-title">
+    <h2 id="warmup-title">Q warmup critic loss</h2>
+    <div class="chart" data-chart="warmup"></div>
+    <p class="caption">Critic loss during the 20k updates before online training.</p>
+  </section>
+
+  <section class="panel feature" id="checkpoints" aria-labelledby="checkpoint-title">
+    <h2 id="checkpoint-title">Choosing the base policy</h2>
+    <p>Each checkpoint was screened in 30 episodes with a 300-step limit, replanning every step and executing only the first action. The shaded band marks the 50–60% target. The epoch-8 checkpoint used in both online runs scored <strong>50/100</strong> in a follow-up evaluation under the same execution protocol.</p>
+    <div class="checkpoint-chart" role="list" aria-label="Checkpoint screening results">
+      <div class="checkpoint" role="listitem"><span>Epoch 4</span><div class="track" aria-hidden="true"><i style="--rate:10%"></i></div><b>10.0% <small>(3/30)</small></b></div>
+      <div class="checkpoint" role="listitem"><span>Epoch 6</span><div class="track" aria-hidden="true"><i style="--rate:46.6667%"></i></div><b>46.7% <small>(14/30)</small></b></div>
+      <div class="checkpoint selected" role="listitem"><span>Epoch 8 <small>Used</small></span><div class="track" aria-hidden="true"><i style="--rate:63.3333%"></i></div><b>63.3% <small>(19/30)</small></b></div>
+      <div class="checkpoint" role="listitem"><span>Epoch 10</span><div class="track" aria-hidden="true"><i style="--rate:66.6667%"></i></div><b>66.7% <small>(20/30)</small></b></div>
+    </div>
+    <p class="caption">Screening job 9540144 · Follow-up job 9543204_8</p>
+  </section>
+
+  <section class="panel feature" id="evaluations" aria-labelledby="eval-title">
+    <div class="section-heading">
+      <div><h2 id="eval-title">All online evaluations</h2><p>25 evaluations per seed, from 20k to 500k steps.</p></div>
+      <label>Seed <select id="seed-filter"><option value="all">Both seeds</option><option value="0">Seed 0</option><option value="10">Seed 10</option></select></label>
+    </div>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Online evaluations">
+      <table>
+        <thead><tr><th scope="col">Online step</th><th scope="col">Seed</th><th scope="col">Success</th><th scope="col">FMP share</th><th scope="col">Avg. length</th><th scope="col">Mean return</th><th scope="col">RL Q</th><th scope="col">FMP value</th></tr></thead>
+        <tbody id="evaluation-rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel feature" aria-labelledby="runs-title">
+    <h2 id="runs-title">Runs</h2>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Training runs">
+      <table>
+        <thead><tr><th scope="col">Seed</th><th scope="col">Slurm job</th><th scope="col">FMP collection</th><th scope="col">Warmup</th><th scope="col">Online steps</th><th scope="col">Final success</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">0</th><td>9415475</td><td>52 / 100 successes</td><td>20,000 updates</td><td>500,000</td><td>20 / 20</td></tr>
+          <tr><th scope="row">10</th><td>9455601</td><td>53 / 100 successes</td><td>20,000 updates</td><td>500,000</td><td>20 / 20</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="caption">Both reported training runs reached 500k online steps. Seed 10 was restarted independently from the fixed FMP checkpoint in job 9455601.</p>
+  </section>
+  <details class="panel feature" id="setup">
+    <summary>Experimental setup</summary>
+    <dl class="setup-list">
+      <div><dt>Environment</dt><dd>RoboSuite 1.5.1 · MuJoCo 3.2.3 · robomimic 0.5.0</dd></div>
+      <div><dt>Flow Matching</dt><dd>Full Lift PH dataset, 200 demonstrations. Epoch 8 (8,000 BC updates), 10 explicit Euler steps, two observation frames and a 16-step prediction horizon.</dd></div>
+      <div><dt>Q2RL</dt><dd>100 FMP rollouts per seed and 20k critic warmup updates. The policy replans each step and compares the first FMP action with the RL action. Evaluation runs every 20k online steps with 20 episodes and a 300-step horizon.</dd></div>
+    </dl>
+  </details>
+  <footer aria-label="Report downloads">
+    <a href="lift-evaluations.csv" download>Download evaluations CSV</a>
+    <a href="lift-warmup.csv" download>Download warmup CSV</a>
+  </footer>
+  <noscript><p>Enable JavaScript to view the charts and the online evaluation table.</p></noscript>
+</main>
+</body>
+</html>
