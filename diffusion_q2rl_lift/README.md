@@ -132,14 +132,9 @@ online step + 30,000 (the 100 × 300 rollout steps). Main keys: `evaluation/succ
 `evaluation/bc_actions` (fraction of steps where Q2RL chose the BC action), `evaluation/rl_q`,
 `evaluation/bc_q`.
 
-For reference, the seed-0 run so far (20 episodes per evaluation):
-
-| Online step | Success rate | BC action fraction | Avg. episode length |
-|---|---|---|---|
-| 0 (before RL training) | 0.45 | 0.79 | 230 |
-| 20k | 0.50 | 0.19 | 187 |
-| 40k | 0.75 | 0.21 | 115 |
-| 60k | 0.90 | 0.10 | 76 |
+Seed 0 is done: success rises from 45% before RL training to 100% at 80k online steps and stays
+there. Curves, tables and the raw logs are in [`results/seed0/`](results/seed0/). Please add
+other seeds next to it (`results/seed<N>/`).
 
 ### 8. Optional: check the base success rate
 
