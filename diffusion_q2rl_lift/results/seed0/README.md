@@ -5,6 +5,9 @@ The policy predicts 16 actions and executes only the first one, re-predicting ev
 has 500k online steps and is evaluated every 20k steps on 20 episodes. Setup:
 [`../../README.md`](../../README.md).
 
+**Interactive page:** [open in the browser](https://raw.githack.com/lakshitadodeja/q2rl/diffusion/diffusion_q2rl_lift/results/seed0/index.html)
+(no login; hover a chart to read each evaluation). The page is [`index.html`](index.html) in this folder.
+
 ![Success rate, BC action fraction, Q values and episode length over 500k online steps](q2rl_dp_lift_seed0.png)
 
 ## Summary
