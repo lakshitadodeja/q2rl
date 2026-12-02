@@ -1,7 +1,7 @@
 const percent = value => `${(100 * value).toFixed(1)}%`;
 const count = new Intl.NumberFormat('en-US');
 const number = new Intl.NumberFormat('en-US', {maximumFractionDigits: 2});
-const seedColors = ['#1e5b99', '#a94718'];
+const colors = ['#1e5b99', '#a94718'];
 const baseline = {value: 50, label: 'Frozen FMP · 100 episodes', color: '#5d6774', dashed: true};
 const charts = {
   success: {title: 'Evaluation success rate', metrics: ['success_rate'], percent: true, baseline, height: 285},
@@ -14,31 +14,30 @@ const charts = {
 
 for (const host of document.querySelectorAll('[data-chart]')) {
   const config = charts[host.dataset.chart];
-  const lines = series.flatMap((group, seedIndex) => config.metrics.map((key, metricIndex) => ({
-    color: seedColors[seedIndex],
-    dashed: config.labels ? metricIndex === 1 : seedIndex === 1,
-    label: config.labels ? `${group.seed} · ${config.labels[metricIndex]}` : group.seed,
-    points: (config.warmup ? group.warmup : group.evaluations).map(point => {
-      const value = point.metrics[key];
-      return [point[config.warmup ? 'warmup_updates' : 'online_steps'],
-        Number.isFinite(value) ? value * (config.percent ? 100 : 1) : null];
-    }),
-  })));
+  const rows = config.warmup ? statistics.warmup : statistics.evaluations;
+  const stepKey = config.warmup ? 'warmup_updates' : 'online_steps';
+  const scale = config.percent ? 100 : 1;
+  const lines = config.metrics.map((key, index) => ({
+    color: colors[index], dashed: index > 0, band: true,
+    label: config.labels ? `${config.labels[index]} mean ± 1 SD` : 'Mean ± 1 SD',
+    points: rows.map(row => [row[stepKey], row[`${key}_mean`] * scale, row[`${key}_sample_sd`] * scale]),
+  }));
   const legend = document.createElement('div');
   legend.className = 'legend';
   for (const entry of config.baseline ? [...lines, config.baseline] : lines) {
     const item = document.createElement('span');
     item.className = 'legend-item';
     const swatch = document.createElement('i');
-    swatch.className = entry.dashed ? 'swatch dashed' : 'swatch';
+    swatch.className = ['swatch', entry.dashed && 'dashed', entry.band && 'band'].filter(Boolean).join(' ');
     swatch.style.setProperty('--line-color', entry.color);
+    if (entry.band) swatch.style.setProperty('--band-color', `${entry.color}33`);
     swatch.setAttribute('aria-hidden', 'true');
     item.append(swatch, entry.label);
     legend.append(item);
   }
   const canvas = document.createElement('canvas');
   canvas.setAttribute('role', 'img');
-  canvas.setAttribute('aria-label', config.title);
+  canvas.setAttribute('aria-label', `${config.title}, mean and sample standard deviation across three seeds`);
   host.append(legend, canvas);
   drawChart(canvas, config, lines);
   new ResizeObserver(() => drawChart(canvas, config, lines)).observe(canvas);
@@ -56,14 +55,14 @@ function drawChart(canvas, config, lines) {
   ctx.scale(pixelRatio, pixelRatio);
 
   const top = 13, left = 49, right = width - 21, bottom = height - 51;
-  const values = lines.flatMap(line => line.points.map(point => point[1])).filter(Number.isFinite);
+  const values = lines.flatMap(line => line.points.flatMap(([, mean, sd]) => [mean - sd, mean + sd]));
   const low = Math.min(...values), high = Math.max(...values);
   const xMax = config.warmup ? 20000 : 500000;
   const paddedRange = (high - low) || 1;
   const magnitude = 10 ** Math.floor(Math.log10(paddedRange / 4));
   const increment = [1, 2, 2.5, 5, 10].find(value => value * magnitude >= paddedRange / 4) * magnitude;
-  const yMin = config.percent ? 0 : Math.floor(low / increment) * increment;
-  const yMax = config.percent ? 100 : Math.max(yMin + increment, Math.ceil(high / increment) * increment);
+  const yMin = config.percent ? Math.min(0, low) : Math.floor(low / increment) * increment;
+  const yMax = config.percent ? Math.max(100, high) : Math.max(yMin + increment, Math.ceil(high / increment) * increment);
   const yTick = config.percent ? 25 : increment;
   const x = step => left + step / xMax * (right - left);
   const y = value => top + (yMax - value) / (yMax - yMin) * (bottom - top);
@@ -72,9 +71,10 @@ function drawChart(canvas, config, lines) {
   ctx.fillStyle = '#4a5b6d';
   ctx.strokeStyle = '#dce4ec';
   ctx.textAlign = 'right';
-  const yTickCount = Math.round((yMax - yMin) / yTick);
+  const firstTick = config.percent ? Math.ceil(yMin / yTick) * yTick : yMin;
+  const yTickCount = Math.floor((yMax - firstTick) / yTick + 1e-9);
   for (let i = 0; i <= yTickCount; i++) {
-    const value = yMin + i * yTick;
+    const value = firstTick + i * yTick;
     const position = y(value);
     ctx.beginPath();
     ctx.moveTo(left, position);
@@ -91,6 +91,20 @@ function drawChart(canvas, config, lines) {
   }
   ctx.fillText(config.warmup ? 'Q warmup updates' : 'Online environment steps', (left + right) / 2, height - 7);
 
+  for (const line of lines) {
+    const points = line.points;
+    const [firstStep, firstMean, firstSD] = points[0];
+    ctx.fillStyle = `${line.color}33`;
+    ctx.beginPath();
+    ctx.moveTo(x(firstStep), y(firstMean + firstSD));
+    for (const [step, mean, sd] of points.slice(1)) ctx.lineTo(x(step), y(mean + sd));
+    for (let i = points.length - 1; i >= 0; i--) {
+      const [step, mean, sd] = points[i];
+      ctx.lineTo(x(step), y(mean - sd));
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
   if (config.baseline) {
     ctx.strokeStyle = config.baseline.color;
     ctx.setLineDash([5, 4]);
@@ -98,22 +112,19 @@ function drawChart(canvas, config, lines) {
     ctx.moveTo(left, y(config.baseline.value));
     ctx.lineTo(right, y(config.baseline.value));
     ctx.stroke();
+    ctx.setLineDash([]);
   }
   for (const line of lines) {
     ctx.strokeStyle = ctx.fillStyle = line.color;
     ctx.lineWidth = 2;
     ctx.setLineDash(line.dashed ? [5, 4] : []);
     ctx.beginPath();
-    let connected = false;
-    for (const [step, value] of line.points) {
-      if (value === null) { connected = false; continue; }
-      if (connected) ctx.lineTo(x(step), y(value)); else ctx.moveTo(x(step), y(value));
-      connected = true;
-    }
+    const [firstStep, firstMean] = line.points[0];
+    ctx.moveTo(x(firstStep), y(firstMean));
+    for (const [step, mean] of line.points.slice(1)) ctx.lineTo(x(step), y(mean));
     ctx.stroke();
     ctx.setLineDash([]);
     for (const [step, value] of line.points) {
-      if (value === null) continue;
       if (line.dashed) {
         ctx.strokeRect(x(step) - 2.6, y(value) - 2.6, 5.2, 5.2);
       } else {

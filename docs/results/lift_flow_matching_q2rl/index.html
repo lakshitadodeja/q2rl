@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Two-seed results for a flow-matching policy with Q2RL on RoboMimic Lift. Includes the full online evaluations and checkpoint screening results.">
+  <meta name="description" content="Three-seed results for Flow Matching + Q2RL on RoboMimic Lift. Learning curves show the mean and sample standard deviation across seeds 0, 10, and 20.">
   <title>Lift results | Flow Matching + Q2RL</title>
-  <link rel="stylesheet" href="report.css">
-  <script src="series.js" defer></script>
-  <script src="report.js" defer></script>
+  <link rel="stylesheet" href="report.css?v=3">
+  <script src="series.js?v=3" defer></script>
+  <script src="report.js?v=3" defer></script>
 </head>
 <body>
 <main>
@@ -17,22 +17,22 @@
   </nav>
   <header class="hero">
     <div>
-      <h1>Flow Matching + Q2RL reaches 100% on Lift</h1>
-      <p class="context">Low-dimensional observations · 200 demonstrations · seeds 0 and 10</p>
-      <p class="lead">The frozen epoch-8 flow-matching policy succeeded in <strong>50 of 100</strong> independent rollouts. With Q2RL, both seeds reached <strong>20 of 20</strong> successes at 100k online steps and again at the final evaluation.</p>
+      <h1>Flow Matching + Q2RL reaches 100% across three Lift seeds</h1>
+      <p class="context">Low-dimensional observations · 200 demonstrations · seeds 0, 10, and 20</p>
+      <p class="lead">The frozen epoch-8 flow-matching policy succeeded in <strong>50 of 100</strong> independent rollouts. With Q2RL, all three seeds first reached <strong>20 of 20</strong> successes at 100k online steps and again scored 20 of 20 at 500k.</p>
     </div>
     <dl class="readout" aria-label="Key results">
       <div><dt>Frozen FMP · epoch 8</dt><dd>50%</dd><dd class="readout-note">50 of 100 rollouts</dd></div>
-      <div><dt>First Q2RL evaluation</dt><dd>50%</dd><dd class="readout-note">Each seed at 20k</dd></div>
-      <div><dt>First 20/20 evaluation</dt><dd>100k</dd><dd class="readout-note">Online steps, both seeds</dd></div>
-      <div><dt>Final Q2RL evaluation</dt><dd>100%</dd><dd class="readout-note">Each seed at 500k</dd></div>
+      <div><dt>First Q2RL evaluation</dt><dd>46.7%</dd><dd class="readout-note">Mean at 20k · SD 5.8 pp</dd></div>
+      <div><dt>First 20/20 evaluation</dt><dd>100k</dd><dd class="readout-note">Online steps for every seed</dd></div>
+      <div><dt>Final Q2RL evaluation</dt><dd>100%</dd><dd class="readout-note">Mean at 500k · SD 0 pp</dd></div>
     </dl>
   </header>
 
   <section class="panel feature" id="results" aria-labelledby="success-title">
     <h2 id="success-title">Evaluation success rate</h2>
     <div class="chart" data-chart="success"></div>
-    <p class="caption">Each point uses 20 episodes. The reference line is the independent frozen FMP evaluation. Q2RL evaluations begin at 20k online steps.</p>
+    <p class="caption">Curves show the mean across seeds 0, 10, and 20. Shading shows ±1 sample standard deviation across seeds at the same step. Each seed uses 20 episodes per online evaluation. The dashed reference line is the independent frozen FMP evaluation.</p>
   </section>
   <div class="chart-grid">
     <section class="panel" aria-labelledby="share-title">
@@ -64,7 +64,7 @@
 
   <section class="panel feature" id="checkpoints" aria-labelledby="checkpoint-title">
     <h2 id="checkpoint-title">Choosing the base policy</h2>
-    <p>Each checkpoint was screened in 30 episodes with a 300-step limit, replanning every step and executing only the first action. The shaded band marks the 50–60% target. The epoch-8 checkpoint used in both online runs scored <strong>50/100</strong> in a follow-up evaluation under the same execution protocol.</p>
+    <p>Each checkpoint was screened in 30 episodes with a 300-step limit, replanning every step and executing only the first action. The shaded band marks the 50–60% target. The epoch-8 checkpoint used in all three online runs scored <strong>50/100</strong> in a follow-up evaluation under the same execution protocol.</p>
     <div class="checkpoint-chart" role="list" aria-label="Checkpoint screening results">
       <div class="checkpoint" role="listitem"><span>Epoch 4</span><div class="track" aria-hidden="true"><i style="--rate:10%"></i></div><b>10.0% <small>(3/30)</small></b></div>
       <div class="checkpoint" role="listitem"><span>Epoch 6</span><div class="track" aria-hidden="true"><i style="--rate:46.6667%"></i></div><b>46.7% <small>(14/30)</small></b></div>
@@ -76,8 +76,8 @@
 
   <section class="panel feature" id="evaluations" aria-labelledby="eval-title">
     <div class="section-heading">
-      <div><h2 id="eval-title">All online evaluations</h2><p>25 evaluations per seed, from 20k to 500k steps.</p></div>
-      <label>Seed <select id="seed-filter"><option value="all">Both seeds</option><option value="0">Seed 0</option><option value="10">Seed 10</option></select></label>
+      <div><h2 id="eval-title">All online evaluations</h2><p>75 evaluations across three seeds, from 20k to 500k steps.</p></div>
+      <label>Seed <select id="seed-filter"><option value="all">All seeds</option><option value="0">Seed 0</option><option value="10">Seed 10</option><option value="20">Seed 20</option></select></label>
     </div>
     <div class="table-scroll" tabindex="0" role="region" aria-label="Online evaluations">
       <table>
@@ -95,10 +95,11 @@
         <tbody>
           <tr><th scope="row">0</th><td>9415475</td><td>52 / 100 successes</td><td>20,000 updates</td><td>500,000</td><td>20 / 20</td></tr>
           <tr><th scope="row">10</th><td>9455601</td><td>53 / 100 successes</td><td>20,000 updates</td><td>500,000</td><td>20 / 20</td></tr>
+          <tr><th scope="row">20</th><td>9880299_20</td><td>47 / 100 successes</td><td>20,000 updates</td><td>500,000</td><td>20 / 20</td></tr>
         </tbody>
       </table>
     </div>
-    <p class="caption">Both reported training runs reached 500k online steps. Seed 10 was restarted independently from the fixed FMP checkpoint in job 9455601.</p>
+    <p class="caption">The three reported runs reached 500k online steps. Seed 10 was restarted independently from the fixed FMP checkpoint in job 9455601.</p>
   </section>
   <details class="panel feature" id="setup">
     <summary>Experimental setup</summary>
@@ -109,8 +110,10 @@
     </dl>
   </details>
   <footer aria-label="Report downloads">
-    <a href="lift-evaluations.csv" download>Download evaluations CSV</a>
-    <a href="lift-warmup.csv" download>Download warmup CSV</a>
+    <a href="lift-evaluation-statistics.csv" download>Evaluation mean and SD CSV</a>
+    <a href="lift-warmup-statistics.csv" download>Warmup mean and SD CSV</a>
+    <a href="lift-evaluations.csv?v=3" download="lift-evaluations.csv">Per-seed evaluations CSV</a>
+    <a href="lift-warmup.csv?v=3" download="lift-warmup.csv">Per-seed warmup CSV</a>
   </footer>
   <noscript><p>Enable JavaScript to view the charts and the online evaluation table.</p></noscript>
 </main>

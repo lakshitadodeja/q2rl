@@ -43,6 +43,9 @@ p { margin: 0; }
 .legend-item { display: inline-flex; align-items: center; gap: .4rem; font-size: .85rem; color: var(--muted); }
 .swatch { width: 1.2rem; border-top: 3px solid var(--line-color); }
 .swatch.dashed { border-top-style: dashed; }
+.swatch.band { height: .8rem; border: 0; background: var(--band-color); position: relative; }
+.swatch.band::after { content: ''; position: absolute; inset: calc(50% - 1px) 0 auto; border-top: 2px solid var(--line-color); }
+.swatch.band.dashed::after { border-top-style: dashed; }
 .caption { color: var(--muted); margin-top: .6rem; font-size: .89rem; }
 .checkpoint-chart { display: grid; gap: .55rem; margin: 1rem 0; }
 .checkpoint { display: grid; grid-template-columns: minmax(6.75rem, 8rem) minmax(0, 1fr) minmax(7.3rem, 9rem); gap: .6rem; align-items: center; font-size: .94rem; }
