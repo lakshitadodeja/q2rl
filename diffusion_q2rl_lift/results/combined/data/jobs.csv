@@ -1,0 +1,7 @@
+part,slurm_job,online_steps,start,end,elapsed_hours,node,gpu,seed,status,exit_code,resume_online_step,final_online_counter,env_interactions,resume_note,final_unfinished_transitions
+1,9539649,0-300k,2026-11-23T16:04:18,2026-11-26T09:42:51,65.6,gpu2508,RTX A5000,0,Completed (published),,,,,,
+2,9550900,300k-500k,2026-11-26T09:44:16,2026-11-28T02:08:13,40.4,gpu2106,RTX 3090,0,Completed (published),,,,,Resumed from Part 1 end state; 16 unfinished transitions omitted. Exact internal step unavailable.,
+1,9623807,0–300k planned,2026-11-25T15:11:49,2026-11-28T08:31:54,65.33472222222223,gpu2254,NVIDIA RTX A5000,1,COMPLETED,0:0,,299701.0,300000.0,,10.0
+2,9623808,"299,701–500k counter",2026-11-28T08:33:14,2026-11-30T02:04:35,41.5225,gpu2264,NVIDIA GeForce RTX 3090,1,COMPLETED,0:0,299701.0,500000.0,200299.0,10 unfinished transitions omitted at resumption.,16.0
+1,9623809,0–300k planned,2026-11-30T02:05:19,2026-12-02T18:06:10,64.01416666666667,gpu2102,NVIDIA GeForce RTX 3090,2,COMPLETED,0:0,,299923.0,300000.0,,24.0
+2,9623810,"299,923–500k counter",2026-12-02T18:07:23,2026-12-04T10:40:18,40.548611111111114,gpu2255,NVIDIA RTX A5000,2,COMPLETED,0:0,299923.0,500000.0,200077.0,24 unfinished transitions omitted at resumption.,29.0

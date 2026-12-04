@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Q2RL + Diffusion Policy on Lift: Three-Seed Evaluation</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="results.js"></script>
+<script defer src="app.js"></script>
+</head>
+<body>
+<main>
+<header>
+  <p class="eyebrow">ROBOMIMIC LIFT · LOW-DIMENSIONAL STATE</p>
+  <h1>Q2RL + Diffusion Policy on Lift</h1>
+  <p class="subtitle">Three-seed evaluation</p>
+  <p id="lede"></p>
+  <div id="overview" class="cards"></div>
+</header>
+<nav aria-label="Sections"><a href="#success">Success rate</a><a href="#summary">Summary</a><a href="#behavior">Action selection and Q values</a><a href="#base">Base checkpoint</a><a href="#evaluations">All evaluations</a><a href="#runs">Runs</a><a href="#setup">Setup and limits</a></nav>
+<section id="success">
+  <h2>Evaluation Success Rate</h2>
+  <p>Each marker is one evaluation of 20 episodes. Step 0 measures Q2RL after Q estimation and before online learning. The 53.33% reference comes from a separate evaluation of the Diffusion Policy alone (16 of 30 episodes).</p>
+  <fieldset id="selection"><legend>Show trajectories</legend></fieldset>
+  <div id="success-charts"></div>
+</section>
+<section id="summary">
+  <h2>Summary of Results</h2>
+  <p>The final evaluated step is 480,000, and the training target is 500,000. Last-five standard deviations summarize evaluation points within each seed. The shaded chart bands instead summarize variation across seeds at a single step.</p>
+  <div class="table-wrap" id="summary-table"></div>
+  <a href="data/summary.csv" download>Download summary CSV</a>
+</section>
+<section id="behavior">
+  <h2>BC Action Selection, Q Values and Episode Length</h2>
+  <p>BC share measures the fraction of evaluation actions taken from the Diffusion Policy. Q values are model estimates on the experiment’s reward scale. Episodes can end on success and are capped at 300 steps.</p>
+  <div class="chart-grid" id="behavior-charts"></div>
+</section>
+<section id="base">
+  <h2>Choosing the Base Policy</h2>
+  <p>Eight full-data checkpoints were evaluated independently, with 30 episodes per checkpoint, one action executed per prediction, and a 300-step limit. Epoch 8 was selected because 16/30 (53.33%) was closest to the target midpoint of 55% within the 50–60% band.</p>
+  <div id="base-grid" class="screening"></div>
+  <a href="data/base_policy.csv" download>Download checkpoint screen CSV</a>
+</section>
+<section id="evaluations">
+  <h2>All Evaluations</h2>
+  <div class="tools"><label for="seed-filter">Seed</label><select id="seed-filter"><option value="all">All seeds</option><option value="0">Seed 0</option><option value="1">Seed 1</option><option value="2">Seed 2</option></select>
+  <span id="eval-count" aria-live="polite"></span><a href="data/evaluations.csv" download>Download all evaluations CSV</a><a href="data/evaluation_provenance.csv" download>Download row provenance</a></div>
+  <div class="table-wrap eval-table" id="eval-table"></div>
+</section>
+<section id="runs">
+  <h2>Runs and Computational Resources</h2>
+  <p>Times are Slurm wall-clock hours for running jobs, excluding waits between jobs. Seed 0 time and completion are from the published records. Oscar provides direct completion and exit-code evidence for Seeds 1 and 2.</p>
+  <div class="table-wrap" id="run-table"></div>
+  <p id="resume-details"></p>
+  <a href="data/jobs.csv" download>Download run records CSV</a>
+</section>
+<section id="setup">
+  <h2>Experimental Setup and Limitations</h2>
+  <dl>
+    <dt>Task</dt><dd>robomimic Lift, low-dimensional state, Panda, robosuite 1.5.1.</dd>
+    <dt>Base policy</dt><dd>UNet Diffusion Policy, full proficient-human dataset (200 demonstrations), epoch 8. Observation horizon 2, prediction horizon 16, trained action horizon 8. DDPM uses 100 denoising steps.</dd>
+    <dt>Action execution</dt><dd>Re-predict every environment step and execute only the first predicted action when Q2RL selects BC. BC log-probability and entropy are both set to zero in this configuration.</dd>
+    <dt>Training</dt><dd>100 initial BC rollouts, no demonstration buffer, 20,000 Q-estimation steps, 500,000 online counter steps per seed. UTD 4, batch size 256, reward scale 5, reward bias −1, BC weight 0.3.</dd>
+    <dt>Evaluation</dt><dd>Argmax action choice, 20 episodes per evaluation, 300-step cap. The 25 scheduled points run from 0 to 480,000 in 20,000-step increments.</dd>
+    <dt>Step alignment</dt><dd>Online Environment Steps follows Luke’s published convention: JSONL step minus 30,000. The resume loop index uses a separate offset of 20,000. A code path before the first completed rollout can perform an interaction without advancing that internal counter. Reported interaction counts from tqdm are shown separately where available.</dd>
+    <dt>Statistics</dt><dd>Sample standard deviation (n−1). Every mean and band uses the three actual seed observations at the same step. Segments connect measured points only. Bands extending outside the metric’s physical limits are clipped by the axes; downloadable values are preserved.</dd>
+    <dt>Interpretation</dt><dd>Three seeds and 20 episodes per point provide a descriptive replication on one simulated task. Ceiling effects and evaluation sampling limit interpretation. The reference policy has a different episode count and there is no matched alternative algorithm comparison here.</dd>
+  </dl>
+</section>
+<footer><p id="sources"></p><a href="data/sources.json" download>Download source manifest</a></footer>
+</main>
+</body>
+</html>

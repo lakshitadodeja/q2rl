@@ -1,0 +1,35 @@
+{
+  "public_commit": "eba52390d092dd20fbf66736de44b53a62e654f5",
+  "public_files": [
+    "seed0/q2rl_dp_lift_seed0_eval.csv",
+    "seed0/metrics_part1_job9539649.jsonl",
+    "seed0/metrics_part2_job9550900.jsonl",
+    "seed0/q2rl_dp_lift_seed0_jobs.csv",
+    "base_policy_eval/dp_base_exec1_screen.csv"
+  ],
+  "oscar_snapshot": "Oscar_20261204_104552_810466",
+  "captured_at": "2026-12-04T10:45:55-05:00",
+  "oscar_training_commit": "fb2e17a6a82c8cef82ab6576c711b8021c591029",
+  "robomimic_commit": "d309eaecc18acf4152a830a895a6984b8ac71b05",
+  "checkpoint_sha256": "6481c97eca9166122191e6bd3a59ea037060a1b321d6e4722935aeba3c0cb2a0",
+  "raw_step_offset": 30000,
+  "resume_loop_offset": 20000,
+  "coverage": {
+    "0": {
+      "missing": [],
+      "unexpected": [],
+      "n": 25
+    },
+    "1": {
+      "missing": [],
+      "unexpected": [],
+      "n": 25
+    },
+    "2": {
+      "missing": [],
+      "unexpected": [],
+      "n": 25
+    }
+  },
+  "duplicate_rule": "Keep latest stage then latest row; retain superseded observations in evaluation_provenance.csv."
+}
