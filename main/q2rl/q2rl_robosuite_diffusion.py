@@ -127,6 +127,17 @@ flags.DEFINE_bool(
     "the current state. Default keeps the queued plan (BC is queried every step either way).",
 )
 
+flags.DEFINE_enum(
+    "dp_bc_logprob", "none", ["none", "gaussian", "kde"],
+    "DIFFUSION: how to get the BC action's log-prob and entropy for Q_BC = V + log pi + H. "
+    "none = both 0 (V_BC gating). gaussian / kde = DemoSpeedup-style estimate from "
+    "--dp_bc_num_samples extra Diffusion Policy samples at the same observation "
+    "(see backend/common/dp_bc_query.py).",
+)
+flags.DEFINE_integer("dp_bc_num_samples", 10, "DIFFUSION: samples per observation for --dp_bc_logprob.")
+flags.DEFINE_float("dp_bc_min_std", 1e-2, "DIFFUSION: per-dimension std floor of the fitted distribution.")
+flags.DEFINE_float("dp_bc_kde_bandwidth", None, "DIFFUSION: fixed KDE bandwidth (default: Scott's rule).")
+
 config_flags.DEFINE_config_file(
     "config",
     None,
@@ -198,7 +209,12 @@ def main(_):
     dp_config = json.loads(ckpt_dict["config"]) if isinstance(ckpt_dict["config"], str) else ckpt_dict["config"]
     assert ckpt_dict["algo_name"] == "diffusion_policy", ckpt_dict["algo_name"]
     obs_horizon = dp_config["algo"]["horizon"]["observation_horizon"]
-    bc_query = DiffusionBCQuery(robomimic_agent, obs_horizon, exec_horizon=FLAGS.dp_exec_horizon)
+    bc_est_kwargs = dict(
+        logprob_estimator=FLAGS.dp_bc_logprob, num_samples=FLAGS.dp_bc_num_samples,
+        min_std=FLAGS.dp_bc_min_std, kde_bandwidth=FLAGS.dp_bc_kde_bandwidth,
+    )
+    print_green(f"BC log-prob / entropy estimator: {bc_est_kwargs}")
+    bc_query = DiffusionBCQuery(robomimic_agent, obs_horizon, exec_horizon=FLAGS.dp_exec_horizon, **bc_est_kwargs)
     print_green(f"Diffusion Policy executes {bc_query.exec_horizon} action(s) per predicted chunk")
     rm_env, _ = FileUtils.env_from_checkpoint(
         ckpt_dict=ckpt_dict, 
@@ -222,7 +238,7 @@ def main(_):
 
     ##Robosuite eval env
     eval_robomimic_agent, ckpt_dict = FileUtils.policy_from_checkpoint(ckpt_path=FLAGS.resume_path_bc, device=torch_device, verbose=True)
-    eval_bc_query = DiffusionBCQuery(eval_robomimic_agent, obs_horizon, exec_horizon=FLAGS.dp_exec_horizon)
+    eval_bc_query = DiffusionBCQuery(eval_robomimic_agent, obs_horizon, exec_horizon=FLAGS.dp_exec_horizon, **bc_est_kwargs)
     eval_rm_env, _ = FileUtils.env_from_checkpoint(
     ckpt_dict=ckpt_dict, 
     render=FLAGS.render, 
