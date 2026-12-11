@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DemoSpeedup log π + H in Q2RL · Diffusion Policy · Lift</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Same instrument-readout look as the seed-0 page: aluminium ground, black ink, Geist.
+   Orange = this week's run (estimated log pi + H); blue = last week's V_BC run. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#e9eaec,#141517);--panel:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0d0e10,#ecedef);
+  --muted:light-dark(#5b5f66,#9aa0a8);--line:light-dark(#cfd1d5,#2e3136);--grid:light-dark(#dcdee1,#26282c);
+  --new:#ff4f00;--old:light-dark(#257de0,#338ced);--h:light-dark(#0d0e10,#ecedef);--v:light-dark(#6a4ce2,#9887ef);
+  --ref:light-dark(#7c8088,#80858d)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding:clamp(24px,4vw,56px) max(4vw,16px)}
+h1{font-weight:500;font-size:clamp(30px,4.4vw,48px);line-height:1.06;letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance;max-width:22ch}
+h2{font-size:17px;font-weight:500;margin:0 0 4px}
+h3{font-size:15px;font-weight:500;margin:18px 0 6px}
+.sub{color:var(--muted);font-size:14px;margin:0 0 22px;max-width:80ch}
+.lead{font-size:17px;max-width:68ch;margin:0}
+.num{font-family:"Geist Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.status{display:inline-block;font-size:12px;font-family:"Geist Mono",monospace;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:2px 10px;margin-bottom:14px}
+.top{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:end;margin-bottom:24px}
+.readout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.readout div{background:var(--panel);padding:16px 18px}
+.readout b{display:block;font-family:"Geist Mono",monospace;font-weight:400;font-size:clamp(26px,3.4vw,38px);line-height:1.05}
+.readout .hot b{color:var(--new)}
+.readout span{font-size:13px;color:var(--muted)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:clamp(16px,2.4vw,24px);margin-bottom:16px}
+.bar-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;margin:0 0 16px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--panel)}
+.seg button{font:13px Geist,sans-serif;color:var(--muted);background:none;border:0;padding:6px 12px;cursor:pointer;min-height:32px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--panel)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--muted);margin:6px 0 4px}
+.sw{display:inline-block;width:16px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.sw.dash{height:0;background:none!important;border-top:2px dashed var(--ref)}
+.sw.dashh{height:0;background:none!important;border-top:2px dashed var(--h)}
+.fig{position:relative;min-height:240px}.fig.big{min-height:340px}
+.fig svg{display:block;width:100%}
+.ax text{fill:var(--muted);font:12px "Geist Mono",monospace}.ax line{stroke:var(--line)}
+.gl line{stroke:var(--grid)}
+.tip{position:absolute;pointer-events:none;background:var(--panel);border:1px solid var(--line);box-shadow:0 6px 20px rgba(0,0,0,.14);border-radius:8px;padding:7px 10px;font-size:13px;white-space:nowrap;opacity:0;z-index:2}
+.tip .k{color:var(--muted)}
+.note{font-size:13px;color:var(--muted);margin:8px 0 0;max-width:84ch}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:16px}
+.grid2 .card{margin-bottom:0}
+.prose{max-width:84ch;font-size:15px}
+.prose p{margin:8px 0}
+.prose ol,.prose ul{margin:8px 0;padding-left:22px}.prose li{margin:4px 0}
+.formula{font-family:"Geist Mono",monospace;font-size:14px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:10px 0;overflow-x:auto;white-space:nowrap}
+.flag{border-left:3px solid var(--new);padding-left:12px}
+.q{counter-reset:q;list-style:none;padding:0!important}
+.q li{counter-increment:q;position:relative;padding-left:34px;margin:12px 0!important}
+.q li::before{content:counter(q);position:absolute;left:0;top:1px;width:22px;height:22px;border-radius:50%;background:var(--ink);color:var(--panel);font:12px/22px "Geist Mono",monospace;text-align:center}
+.q li.pri::before{background:var(--new)}
+.q .why{display:block;color:var(--muted);font-size:13px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+td{font-family:"Geist Mono",monospace}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--muted);font-weight:500}
+table.text td{font-family:Geist,sans-serif;white-space:normal;text-align:left;vertical-align:top}
+table.text th{text-align:left}
+td.bad{color:var(--new)}
+details summary{cursor:pointer;font-weight:500;min-height:28px}
+dl{display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr);gap:6px 18px;margin:14px 0 0;font-size:14px}
+dt{color:var(--muted)}dd{margin:0}
+footer{font-size:13px;color:var(--muted);margin-top:24px}
+a{color:inherit}
+@media(max-width:820px){.top,.grid2{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:520px){dl{grid-template-columns:minmax(0,1fr)}dt{margin-top:8px}.grid2{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div>
+      <span class="status" id="status"></span>
+      <h1>Estimated log π + H makes Q2RL drop the Diffusion Policy too early</h1>
+      <p class="sub">robomimic Lift, low-dim state · seed 0 · same full-data Diffusion Policy (epoch 8, 53% alone) as last week, re-predicting every step and executing the first action · Q of the BC action = V(s) + log π(a|s) + H(s), with log π and H estimated DemoSpeedup-style from 10 extra policy samples per step · compared with last week's V_BC run (log π = H = 0), all else identical</p>
+      <p class="lead" id="lead"></p>
+    </div>
+    <div class="readout" id="readout"></div>
+  </div>
+
+  <div class="bar-row">
+    <span class="note" style="margin:0">Online steps shown</span>
+    <div class="seg" role="group" aria-label="x-axis range">
+      <button type="button" data-x="200000" aria-pressed="true">0–200k</button>
+      <button type="button" data-x="500000" aria-pressed="false">0–500k</button>
+    </div>
+    <div class="legend" style="margin:0"><span><i class="sw" style="background:var(--new)"></i>Estimated log π + H (this week)</span><span><i class="sw" style="background:var(--old)"></i>V_BC, log π = H = 0 (last week)</span></div>
+  </div>
+
+  <section class="card">
+    <h2>Evaluation success rate</h2>
+    <div class="legend"><span><i class="sw" style="background:var(--new)"></i>Estimated log π + H</span><span><i class="sw" style="background:var(--old)"></i>V_BC</span><span><i class="sw dash"></i>Diffusion Policy alone, 53%</span></div>
+    <div class="fig big" id="f-succ"></div>
+    <p class="note">20 episodes per evaluation, every 20k online steps; near 50% the uncertainty is about ±11 points. Step 0 comes after Q estimation but before any online update, with Q2RL already choosing between the BC and RL actions.</p>
+  </section>
+
+  <div class="grid2">
+    <section class="card"><h2>Share of BC actions chosen by Q2RL</h2>
+      <div class="legend"><span><i class="sw" style="background:var(--new)"></i>Estimated log π + H</span><span><i class="sw" style="background:var(--old)"></i>V_BC</span></div>
+      <div class="fig" id="f-bc"></div>
+      <p class="note">With log π + H, Q2RL stops using the BC action by 20k, while the RL policy is still poor.</p></section>
+    <section class="card"><h2>Q of the BC action</h2>
+      <div class="legend"><span><i class="sw" style="background:var(--new)"></i>V + log π + H</span><span><i class="sw" style="background:var(--old)"></i>V only</span></div>
+      <div class="fig" id="f-bcq"></div>
+      <p class="note">The only quantity that differs by design. It sits about 20 lower with the estimate.</p></section>
+    <section class="card"><h2>Q of the RL action</h2>
+      <div class="legend"><span><i class="sw" style="background:var(--new)"></i>Estimated log π + H</span><span><i class="sw" style="background:var(--old)"></i>V_BC</span></div>
+      <div class="fig" id="f-rlq"></div></section>
+    <section class="card"><h2>Average episode length (steps)</h2>
+      <div class="legend"><span><i class="sw" style="background:var(--new)"></i>Estimated log π + H</span><span><i class="sw" style="background:var(--old)"></i>V_BC</span></div>
+      <div class="fig" id="f-len"></div>
+      <p class="note">Episodes end on success; the limit is 300 steps.</p></section>
+  </div>
+
+  <section class="card">
+    <h2>Estimated log π and H of the BC action</h2>
+    <div class="legend"><span><i class="sw" style="background:var(--new)"></i>log π(a|s), executed BC action</span><span><i class="sw dashh"></i>H(s)</span></div>
+    <div class="fig" id="f-lp"></div>
+    <p class="note">Mean over online steps, logged every 5k (nats). H is stable around −5 to −10. log π is usually 0 to +10 but has rare very negative values (mean −173 around 100k, −37 around 165k): the 10 samples barely differ in the gripper dimension, the fitted variance hits its floor, and any executed action slightly off in that dimension gets a very low log π.</p>
+  </section>
+
+  <div class="grid2">
+    <section class="card prose">
+      <h2>How we estimate log π and H</h2>
+      <p>DemoSpeedup samples several actions from the generative policy at the same state to estimate its action distribution. We borrow only that idea. At every environment step:</p>
+      <ol>
+        <li>Denoise <b>11 chunks</b> for the current observation in one batch (independent noise per chunk) and take each chunk's first action.</li>
+        <li>Sample 0 is the <b>executed BC action</b>, so the BC policy's behaviour is unchanged.</li>
+        <li>Fit a <b>diagonal Gaussian</b> to the other 10 (per-dimension std floored at 0.01).</li>
+        <li>Score the executed action under it and take the fit's entropy; both in nats, in environment action space, as for the original GMM BC.</li>
+      </ol>
+      <div class="formula">log π = Σ<sub>d</sub> [ −½ log(2πσ<sub>d</sub>²) − (a<sub>d</sub> − μ<sub>d</sub>)² / 2σ<sub>d</sub>² ]<br>H = Σ<sub>d</sub> ½ log(2πe σ<sub>d</sub>²)</div>
+      <p>They enter Q2RL in both places: the Q-estimation target (Monte Carlo return + log π + H) and the online choice Q<sub>BC</sub> = V(s) + log π + H vs. Q of the RL action. Cost: the batch of 11 adds about 5% wall-clock time (100 initial rollouts: 4 h 10 m vs. 3 h 59 m; online speed the same, about 1.5 steps/s).</p>
+    </section>
+    <section class="card prose">
+      <h2>Why we think the estimate, not Q2RL, is the problem</h2>
+      <p>For actions the BC policy itself samples, <b>log π + H averages about zero</b> (H is the expected −log π). So Q<sub>BC</sub> should stay near V on average; log π + H should only rank actions, not shift them all down.</p>
+      <p>We see a shift of about <b class="num" id="shift"></b>. Likely causes:</p>
+      <ul>
+        <li><b>Few samples:</b> fitting 7 dimensions from 10 samples is noisy. In simulation with exactly Gaussian data, N = 10 already gives log π + H a mean of −1.4 and a std of 3.2.</li>
+        <li><b>Near-zero variance in the gripper dimension</b>, which produces the rare extreme log π values above.</li>
+        <li>The biased values also enter the Q-estimation target, so the critic learns a lower BC value overall.</li>
+      </ul>
+      <p>In the smoke tests, a Gaussian KDE (Scott's-rule bandwidth) gave much steadier values: log π std 2.4 vs. 10.8 for the Gaussian.</p>
+    </section>
+  </div>
+
+  <section class="card prose" style="max-width:none">
+    <h2>DemoSpeedup's code vs. ours</h2>
+    <div class="scroll"><table class="text">
+      <thead><tr><th></th><th>DemoSpeedup (aloha/act, Diffusion Policy path)</th><th>Ours</th></tr></thead>
+      <tbody>
+        <tr><td>Purpose</td><td>Label demo segments by entropy, then downsample low-precision segments to speed up the demos</td><td>log π and H for Q2RL's Q(s, a) = V(s) + log π + H</td></tr>
+        <tr><td>Samples per state</td><td>10</td><td>10 for the fit, plus 1 executed</td></tr>
+        <tr><td>What is computed</td><td>Entropy only; no action log-probability</td><td>log π of the executed action and H</td></tr>
+        <tr><td>How</td><td>Mean over dimensions of the per-dimension std; or, with temporal aggregation, a Gaussian KDE with bandwidth 1 and no normalising constant</td><td>Diagonal Gaussian (a KDE with a data-driven bandwidth is also implemented)</td></tr>
+        <tr><td>Samples used</td><td>With temporal aggregation, samples from overlapping chunks predicted at earlier steps (different observations) are pooled</td><td>Only samples for the current observation</td></tr>
+      </tbody>
+    </table></div>
+    <h3>What looks off in DemoSpeedup</h3>
+    <ul class="flag">
+      <li>The KDE bandwidth is fixed at 1 while actions lie in [−1, 1], so the density is nearly flat and the "entropy" barely reflects the samples.</li>
+      <li>The KDE drops the normalising constant, so its "entropy" is not in nats and cannot be added to a log-probability.</li>
+      <li>Pooling samples from chunks predicted from different observations mixes different conditional distributions.</li>
+      <li>The std-based score is a spread measure, not an entropy.</li>
+      <li>From our own runs: a diagonal Gaussian from 10 samples gives extreme log π when one dimension (the gripper) barely varies.</li>
+    </ul>
+  </section>
+
+  <section class="card prose" style="max-width:none">
+    <h2>Questions for the group</h2>
+    <ol class="q">
+      <li class="pri">Next step: should we first try better estimators (KDE, more samples such as 32, a higher variance floor, clipping log π), or first run more seeds of the current version?<span class="why">Extra samples are nearly free on the GPU because they are denoised in one batch.</span></li>
+      <li class="pri">When we merge with Q-chunking, should log π and H cover the whole chunk (e.g. one 5 × 7 = 35-dimensional fit) or be computed per step and summed?</li>
+      <li class="pri">Can we switch the Diffusion Policy from 100 DDPM steps to about 10 DDIM steps?<span class="why">Denoising is about 75% of our step time: 500k steps take about 106 h, vs. 14–18 h for flow matching with 10 Euler steps. We would re-check the base success rate first.</span></li>
+      <li>Did the original Q2RL with the GMM BC policy also see Q<sub>BC</sub> shifted below V, or does the shift point to our estimator?</li>
+      <li>Is clipping log π or flooring the variance acceptable, even though it departs from the exact formula?</li>
+      <li>Should we agree on an interface with the Q-chunking team now (chunk length, how the BC query returns a chunk) so merging is easier?</li>
+    </ol>
+  </section>
+
+  <section class="card">
+    <h2>Also finished: Can, V_BC, seed 0</h2>
+    <div class="legend"><span><i class="sw" style="background:var(--h)"></i>Success rate</span><span><i class="sw" style="background:var(--v)"></i>Share of BC actions</span><span><i class="sw dash"></i>Diffusion Policy alone (epoch 65), 53%</span></div>
+    <div class="fig" id="f-can"></div>
+    <p class="note" id="can-note"></p>
+  </section>
+
+  <section class="card">
+    <h2>All evaluations, Lift</h2>
+    <div class="scroll"><table><thead><tr><th>Online step</th><th>Success, log π + H</th><th>Success, V_BC</th><th>BC share, log π + H</th><th>BC share, V_BC</th><th>Q<sub>BC</sub>, log π + H</th><th>Q<sub>BC</sub>, V_BC</th><th>Q<sub>RL</sub>, log π + H</th><th>Q<sub>RL</sub>, V_BC</th></tr></thead><tbody id="t-eval"></tbody></table></div>
+  </section>
+
+  <details class="card">
+    <summary>Setup and runs</summary>
+    <dl>
+      <dt>Task</dt><dd>robomimic Lift, low-dim state, Panda, robosuite 1.5.1</dd>
+      <dt>Base policy</dt><dd>robomimic Diffusion Policy (UNet), full proficient-human data, epoch 8; DDPM, 100 denoising steps; 2 observation frames in, 16 actions predicted, only the first executed. 53% (16/30) alone with 300-step episodes</dd>
+      <dt>Change from last week</dt><dd><code>--dp_bc_logprob=gaussian --dp_bc_num_samples=10</code> (min std 0.01). Everything else is identical, including the checkpoint, hyperparameters and seed</dd>
+      <dt>Q2RL hyperparameters</dt><dd>100 initial BC rollouts, 20k Q-estimation steps, 500k online steps, UTD 4, batch 256, reward scale 5, reward bias −1, bc_weight 0.3, 300-step episodes; evaluation every 20k steps, 20 episodes</dd>
+      <dt>Runs</dt><dd>log π + H: Slurm 10351220 (online 0–300k, RTX A5000, started 2026-12-09 11:24) and 10418044 (300k–500k, resumes from 10351220's saved state). V_BC: 9539649 + 9550900 (complete). Can: 10030760 + 10030761 (complete)</dd>
+      <dt>Code</dt><dd>Branch <code>diffusion-demospeedup</code> of lakshitadodeja/q2rl: <code>backend/common/dp_bc_query.py</code> (estimators), <code>main/q2rl/q2rl_robosuite_diffusion.py</code> (flags)</dd>
+      <dt>Limits</dt><dd>One seed per variant; 20 episodes per evaluation; the log π + H run is still in progress</dd>
+    </dl>
+  </details>
+
+  <footer id="foot"></footer>
+</div>
+<script>
+const D = {"vbc":[{"x":0,"success_rate":0.45,"bc_share":0.788,"ep_len":230.15,"rl_q":-86.937,"bc_q":-83.737},{"x":20000,"success_rate":0.5,"bc_share":0.1878,"ep_len":186.9,"rl_q":-60.9047,"bc_q":-84.7846},{"x":40000,"success_rate":0.75,"bc_share":0.21,"ep_len":114.55,"rl_q":-44.4887,"bc_q":-78.1009},{"x":60000,"success_rate":0.9,"bc_share":0.0964,"ep_len":75.75,"rl_q":-33.8009,"bc_q":-74.4143},{"x":80000,"success_rate":1.0,"bc_share":0.0,"ep_len":39.1,"rl_q":-24.1005,"bc_q":-81.4763},{"x":100000,"success_rate":1.0,"bc_share":0.0,"ep_len":37.3,"rl_q":-22.7586,"bc_q":-74.4752},{"x":120000,"success_rate":1.0,"bc_share":0.0,"ep_len":36.2,"rl_q":-21.6292,"bc_q":-85.5095},{"x":140000,"success_rate":1.0,"bc_share":0.0,"ep_len":36.45,"rl_q":-22.4013,"bc_q":-75.4693},{"x":160000,"success_rate":0.95,"bc_share":0.0353,"ep_len":49.55,"rl_q":-23.4714,"bc_q":-76.5054},{"x":180000,"success_rate":1.0,"bc_share":0.0,"ep_len":35.65,"rl_q":-22.8442,"bc_q":-71.3117},{"x":200000,"success_rate":1.0,"bc_share":0.0079,"ep_len":37.85,"rl_q":-22.4337,"bc_q":-72.9151},{"x":220000,"success_rate":1.0,"bc_share":0.0,"ep_len":37.9,"rl_q":-23.6426,"bc_q":-78.793},{"x":240000,"success_rate":1.0,"bc_share":0.0,"ep_len":34.45,"rl_q":-22.2705,"bc_q":-79.8187},{"x":260000,"success_rate":1.0,"bc_share":0.0,"ep_len":35.95,"rl_q":-21.8605,"bc_q":-80.6797},{"x":280000,"success_rate":1.0,"bc_share":0.0,"ep_len":34.95,"rl_q":-21.2117,"bc_q":-78.1008},{"x":300000,"success_rate":1.0,"bc_share":0.0,"ep_len":35.95,"rl_q":-21.1166,"bc_q":-83.9747},{"x":320000,"success_rate":1.0,"bc_share":0.0,"ep_len":35.75,"rl_q":-20.3899,"bc_q":-79.6804},{"x":340000,"success_rate":1.0,"bc_share":0.0,"ep_len":34.3,"rl_q":-21.4112,"bc_q":-77.9346},{"x":360000,"success_rate":1.0,"bc_share":0.0,"ep_len":34.55,"rl_q":-20.1762,"bc_q":-75.8658},{"x":380000,"success_rate":1.0,"bc_share":0.0,"ep_len":36.0,"rl_q":-21.303,"bc_q":-83.8247},{"x":400000,"success_rate":1.0,"bc_share":0.0,"ep_len":33.15,"rl_q":-19.8949,"bc_q":-80.6284},{"x":420000,"success_rate":1.0,"bc_share":0.0,"ep_len":35.1,"rl_q":-20.4566,"bc_q":-78.4169},{"x":440000,"success_rate":1.0,"bc_share":0.0,"ep_len":35.2,"rl_q":-20.4044,"bc_q":-79.3858},{"x":460000,"success_rate":1.0,"bc_share":0.0,"ep_len":33.75,"rl_q":-19.6411,"bc_q":-76.7199},{"x":480000,"success_rate":1.0,"bc_share":0.0,"ep_len":34.0,"rl_q":-19.4619,"bc_q":-73.7424}],"gauss":[{"x":0,"success_rate":0.35,"bc_share":0.6034,"ep_len":251.0,"rl_q":-91.3364,"bc_q":-98.6863},{"x":20000,"success_rate":0.15,"bc_share":0.0,"ep_len":262.35,"rl_q":-44.4075,"bc_q":-100.5764},{"x":40000,"success_rate":0.55,"bc_share":0.0622,"ep_len":166.35,"rl_q":-52.5945,"bc_q":-106.1703},{"x":60000,"success_rate":0.75,"bc_share":0.0117,"ep_len":115.0,"rl_q":-45.4091,"bc_q":-100.5859},{"x":80000,"success_rate":0.95,"bc_share":0.0,"ep_len":56.3,"rl_q":-36.9671,"bc_q":-97.8902},{"x":100000,"success_rate":1.0,"bc_share":0.0,"ep_len":44.55,"rl_q":-28.4894,"bc_q":-103.6419},{"x":120000,"success_rate":1.0,"bc_share":0.0,"ep_len":38.15,"rl_q":-26.1838,"bc_q":-96.4893},{"x":140000,"success_rate":1.0,"bc_share":0.0,"ep_len":42.35,"rl_q":-24.1317,"bc_q":-103.27},{"x":160000,"success_rate":1.0,"bc_share":0.0,"ep_len":38.75,"rl_q":-26.6409,"bc_q":-100.6979},{"x":180000,"success_rate":1.0,"bc_share":0.0,"ep_len":39.25,"rl_q":-24.0763,"bc_q":-101.7603},{"x":200000,"success_rate":1.0,"bc_share":0.0,"ep_len":36.0,"rl_q":-25.4719,"bc_q":-99.4034}],"gauss_sampling":[{"x":0,"lp":-6.358,"h":-3.404},{"x":5000,"lp":7.98,"h":-5.63},{"x":10000,"lp":6.666,"h":-4.953},{"x":15000,"lp":6.014,"h":-6.128},{"x":20000,"lp":8.63,"h":-5.946},{"x":25000,"lp":5.899,"h":-7.515},{"x":30000,"lp":4.028,"h":-7.244},{"x":35000,"lp":7.621,"h":-6.782},{"x":40000,"lp":6.929,"h":-5.925},{"x":45000,"lp":3.438,"h":-5.55},{"x":50000,"lp":5.394,"h":-4.786},{"x":55000,"lp":7.883,"h":-6.28},{"x":60000,"lp":10.226,"h":-8.887},{"x":65000,"lp":7.225,"h":-7.019},{"x":70000,"lp":2.583,"h":-6.248},{"x":75000,"lp":6.75,"h":-6.278},{"x":80000,"lp":6.137,"h":-5.697},{"x":85000,"lp":5.452,"h":-4.609},{"x":90000,"lp":5.269,"h":-5.571},{"x":95000,"lp":7.078,"h":-7.294},{"x":100000,"lp":-173.057,"h":-9.63},{"x":105000,"lp":5.136,"h":-9.085},{"x":110000,"lp":1.607,"h":-5.538},{"x":115000,"lp":3.827,"h":-6.333},{"x":120000,"lp":2.925,"h":-9.425},{"x":125000,"lp":9.659,"h":-8.539},{"x":130000,"lp":6.427,"h":-5.53},{"x":135000,"lp":3.994,"h":-5.563},{"x":140000,"lp":1.494,"h":-7.002},{"x":145000,"lp":7.541,"h":-8.146},{"x":150000,"lp":9.898,"h":-10.264},{"x":155000,"lp":8.012,"h":-5.617},{"x":160000,"lp":6.741,"h":-6.547},{"x":165000,"lp":-37.009,"h":-10.719},{"x":170000,"lp":6.18,"h":-5.286},{"x":175000,"lp":0.353,"h":-10.319},{"x":180000,"lp":10.089,"h":-8.709},{"x":185000,"lp":6.744,"h":-10.175},{"x":190000,"lp":9.637,"h":-8.066},{"x":195000,"lp":8.893,"h":-8.461},{"x":200000,"lp":7.427,"h":-8.399},{"x":205000,"lp":6.962,"h":-5.731}],"can":[{"x":0,"success_rate":0.45,"bc_share":0.3225,"ep_len":216.15,"rl_q":-83.0278,"bc_q":-81.0305},{"x":20000,"success_rate":0.7,"bc_share":0.565,"ep_len":169.2,"rl_q":-64.524,"bc_q":-64.762},{"x":40000,"success_rate":0.9,"bc_share":0.7272,"ep_len":132.9,"rl_q":-52.6238,"bc_q":-52.4745},{"x":60000,"success_rate":0.75,"bc_share":0.6579,"ep_len":169.4,"rl_q":-59.3938,"bc_q":-62.7162},{"x":80000,"success_rate":0.9,"bc_share":0.6928,"ep_len":129.05,"rl_q":-54.4365,"bc_q":-57.9111},{"x":100000,"success_rate":0.75,"bc_share":0.6971,"ep_len":159.6,"rl_q":-60.2439,"bc_q":-60.4591},{"x":120000,"success_rate":0.9,"bc_share":0.7487,"ep_len":134.7,"rl_q":-53.4886,"bc_q":-53.4602},{"x":140000,"success_rate":0.75,"bc_share":0.8204,"ep_len":169.5,"rl_q":-64.9049,"bc_q":-62.9448},{"x":160000,"success_rate":0.85,"bc_share":0.6476,"ep_len":146.0,"rl_q":-58.7834,"bc_q":-61.9888},{"x":180000,"success_rate":0.95,"bc_share":0.7641,"ep_len":123.55,"rl_q":-47.658,"bc_q":-47.4869},{"x":200000,"success_rate":0.8,"bc_share":0.7926,"ep_len":158.65,"rl_q":-58.1492,"bc_q":-56.5734},{"x":220000,"success_rate":0.8,"bc_share":0.7664,"ep_len":157.1,"rl_q":-59.316,"bc_q":-57.3073},{"x":240000,"success_rate":0.95,"bc_share":0.7441,"ep_len":128.95,"rl_q":-50.2708,"bc_q":-50.319},{"x":260000,"success_rate":0.8,"bc_share":0.7783,"ep_len":147.75,"rl_q":-61.0607,"bc_q":-58.6851},{"x":280000,"success_rate":0.75,"bc_share":0.6883,"ep_len":152.85,"rl_q":-64.8631,"bc_q":-64.3818},{"x":300000,"success_rate":0.85,"bc_share":0.8802,"ep_len":137.7,"rl_q":-59.2014,"bc_q":-55.6236},{"x":320000,"success_rate":0.85,"bc_share":0.8305,"ep_len":139.5,"rl_q":-59.2678,"bc_q":-51.373},{"x":340000,"success_rate":0.75,"bc_share":0.6866,"ep_len":166.4,"rl_q":-62.753,"bc_q":-63.7457},{"x":360000,"success_rate":0.9,"bc_share":0.7979,"ep_len":129.15,"rl_q":-52.5255,"bc_q":-50.7611},{"x":380000,"success_rate":0.95,"bc_share":0.7174,"ep_len":127.9,"rl_q":-48.6561,"bc_q":-48.0277},{"x":400000,"success_rate":0.9,"bc_share":0.7464,"ep_len":140.2,"rl_q":-55.3382,"bc_q":-53.6151},{"x":420000,"success_rate":0.95,"bc_share":0.763,"ep_len":116.05,"rl_q":-48.4439,"bc_q":-47.956},{"x":440000,"success_rate":0.85,"bc_share":0.7057,"ep_len":142.35,"rl_q":-56.4456,"bc_q":-57.9698},{"x":460000,"success_rate":0.7,"bc_share":0.8093,"ep_len":168.55,"rl_q":-65.2463,"bc_q":-62.405},{"x":480000,"success_rate":0.8,"bc_share":0.849,"ep_len":155.95,"rl_q":-61.8603,"bc_q":-58.4354}],"gauss_latest_step":205000,"as_of":"2026-12-11 10:56"};
+const pct = (v) => Math.round(v * 100) + '%';
+const comma = (v) => v.toLocaleString('en-US');
+const kfmt = (v) => (v === 0 ? '0' : v / 1000 + 'k');
+const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+const NS = 'http://www.w3.org/2000/svg';
+const sv = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+const at = (arr, x) => arr.find((d) => d.x === x);
+const firstFull = (arr) => arr.find((d) => d.success_rate >= 1);
+const BASE = 16 / 30;
+
+// ---- headline numbers
+{
+  const g = D.gauss, v = D.vbc, latest = D.gauss_latest_step;
+  const running = latest < 500000;
+  document.getElementById('status').textContent = running
+    ? `Run in progress · online step ${comma(latest)} of 500,000 · updated ${D.as_of}` : `Complete · updated ${D.as_of}`;
+  const gf = firstFull(g), vf = firstFull(v), g20 = at(g, 20000), v20 = at(v, 20000);
+  const common = g.filter((d) => at(v, d.x));
+  const shift = common.reduce((s, d) => s + d.bc_q - at(v, d.x).bc_q, 0) / common.length;
+  document.getElementById('shift').textContent = Math.round(shift);
+  const after = gf ? g.filter((d) => d.x >= gf.x) : [];
+  const allFull = after.length && after.every((d) => d.success_rate >= 1);
+  const lead = document.getElementById('lead');
+  const parts = ['Both versions reach 100% success, but with the estimated log π + H the BC action’s Q value sits about ', [String(Math.abs(Math.round(shift)))],
+    ' lower. Q2RL stops choosing BC actions by 20k steps, success dips to ', [g20 ? pct(g20.success_rate) : '–'], ' (V_BC: ', [v20 ? pct(v20.success_rate) : '–'],
+    '), and 100% comes at ', [gf ? kfmt(gf.x) : 'not yet'], ' instead of ', [vf ? kfmt(vf.x) : '–'], '.',
+    allFull ? ` Since then every evaluation (${after.length}) is 100%.` : ''];
+  for (const x of parts) lead.append(Array.isArray(x) ? el('b', 'num', x[0]) : document.createTextNode(x));
+  const r = document.getElementById('readout');
+  for (const [val, lab, hot] of [
+      [gf ? kfmt(gf.x) : '–', 'first 100% with log π + H', true], [vf ? kfmt(vf.x) : '–', 'first 100% with V_BC', false],
+      [g20 ? pct(g20.success_rate) : '–', 'success at 20k with log π + H (V_BC: ' + (v20 ? pct(v20.success_rate) : '–') + ')', true],
+      [(shift > 0 ? '+' : '\u2212') + Math.abs(Math.round(shift)), 'mean change of the BC action’s Q value', false]]) {
+    const d = el('div', hot ? 'hot' : ''); d.append(el('b', '', val), el('span', '', lab)); r.append(d);
+  }
+  const c = D.can, cl = c.filter((d) => d.x >= 60000);
+  const mean = (a, k) => a.reduce((s, d) => s + d[k], 0) / a.length;
+  if (c.length) document.getElementById('can-note').textContent =
+    `Success goes from ${pct(c[0].success_rate)} at step 0 to ${pct(at(c, 40000)?.success_rate ?? NaN)} at 40k, then stays between ${pct(Math.min(...cl.map((d) => d.success_rate)))} and ${pct(Math.max(...cl.map((d) => d.success_rate)))} (mean ${pct(mean(cl, 'success_rate'))} from 60k to ${kfmt(c[c.length - 1].x)}). Unlike Lift, the BC share stays at ${pct(Math.min(...cl.map((d) => d.bc_share)))}–${pct(Math.max(...cl.map((d) => d.bc_share)))}: the RL and BC actions get almost the same Q value and RL never takes over. 20 episodes per evaluation.`;
+  document.getElementById('foot').textContent = `Numbers are read from the runs' metrics.jsonl files (online step = logged step − 30,000). Page generated ${D.as_of}.`;
+}
+
+// ---- charts
+let XMAX = 200000;
+const charts = [];
+function lineChart(box, series, o) {
+  const draw = () => {
+    box.replaceChildren();
+    const xmax = o.xmax || XMAX;
+    const W = box.clientWidth, H = box.classList.contains('big') ? 340 : 240, narrow = W < 440;
+    const svg = sv('svg', {height: H, role: 'img', 'aria-label': o.aria}); box.append(svg);
+    const pts = (s) => s.data.filter((p) => p.x <= xmax && p.y != null && isFinite(p.y));
+    const vals = series.flatMap((s) => pts(s).map((p) => p.y)).concat(o.ref != null ? [o.ref] : []);
+    let [y0, y1] = o.domain || [Math.min(...vals), Math.max(...vals)];
+    if (!o.domain) { const pad = (y1 - y0) * 0.08 || 1; y0 -= pad; y1 += pad; }
+    const yt = o.ticks || niceTicks(y0, y1, 5);
+    if (!o.domain) { y0 = Math.min(y0, yt[0]); y1 = Math.max(y1, yt[yt.length - 1]); }
+    const probe = sv('text', {}); const g0 = sv('g', {class: 'ax'}); g0.append(probe); svg.append(g0);
+    let ml = 0; for (const t of yt) { probe.textContent = o.fmt(t); ml = Math.max(ml, probe.getComputedTextLength()); } g0.remove();
+    const m = {l: ml + 14, r: 14, t: 12, b: 28};
+    const X = (v) => m.l + (v / xmax) * (W - m.l - m.r), Y = (v) => H - m.b - ((v - y0) / (y1 - y0)) * (H - m.t - m.b);
+    const gl = sv('g', {class: 'gl'}), ax = sv('g', {class: 'ax'}); svg.append(gl, ax);
+    for (const t of yt) {
+      gl.append(sv('line', {x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t)}));
+      const tx = sv('text', {x: m.l - 8, y: Y(t), 'text-anchor': 'end', 'dominant-baseline': 'middle'}); tx.textContent = o.fmt(t); ax.append(tx);
+    }
+    ax.append(sv('line', {x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b}));
+    const step = xmax <= 200000 ? (narrow ? 100000 : 50000) : (narrow ? 250000 : 100000);
+    for (let t = 0; t <= xmax; t += step) {
+      const tx = sv('text', {x: X(t), y: H - m.b + 18, 'text-anchor': t === 0 ? 'start' : t === xmax ? 'end' : 'middle'}); tx.textContent = kfmt(t); ax.append(tx);
+    }
+    if (o.ref != null) svg.append(sv('line', {x1: m.l, x2: W - m.r, y1: Y(o.ref), y2: Y(o.ref), stroke: 'var(--ref)', 'stroke-width': 1.5, 'stroke-dasharray': '5 4'}));
+    for (const s of series) {
+      const p = pts(s); if (!p.length) continue;
+      const d = p.map((q, i) => (i ? 'L' : 'M') + X(q.x).toFixed(1) + ',' + Y(q.y).toFixed(1)).join('');
+      svg.append(sv('path', {d, fill: 'none', stroke: s.color, 'stroke-width': s.width || 2, 'stroke-dasharray': s.dash || 'none', 'stroke-linejoin': 'round'}));
+      if (s.markers !== false) for (const q of p) svg.append(sv('circle', {cx: X(q.x), cy: Y(q.y), r: 4, fill: s.color, stroke: 'var(--panel)', 'stroke-width': 2}));
+    }
+    const xs = [...new Set(series.flatMap((s) => pts(s).map((p) => p.x)))].sort((a, b) => a - b);
+    const vl = sv('line', {y1: m.t, y2: H - m.b, stroke: 'var(--muted)', opacity: 0}); svg.append(vl);
+    const tip = el('div', 'tip'); box.append(tip);
+    const hit = sv('rect', {x: m.l, y: 0, width: Math.max(0, W - m.l - m.r), height: H, fill: 'transparent'}); svg.append(hit);
+    const show = (ev) => {
+      if (!xs.length) return;
+      const px = ev.clientX - svg.getBoundingClientRect().left;
+      let best = xs[0]; for (const x of xs) if (Math.abs(X(x) - px) < Math.abs(X(best) - px)) best = x;
+      vl.setAttribute('x1', X(best)); vl.setAttribute('x2', X(best)); vl.setAttribute('opacity', 1);
+      tip.replaceChildren(el('div', '', 'Online step ' + comma(best)));
+      for (const s of series) { const q = s.data.find((p) => p.x === best); if (!q) continue; const row = el('div'); row.append(el('span', 'k', s.label + ': '), el('span', 'num', o.fmt(q.y))); tip.append(row); }
+      tip.style.opacity = 1;
+      const tw = tip.offsetWidth, x = X(best);
+      tip.style.left = (x + 12 + tw > W ? x - tw - 12 : x + 12) + 'px'; tip.style.top = '8px';
+    };
+    hit.addEventListener('pointermove', show); hit.addEventListener('pointerdown', show);
+    hit.addEventListener('pointerleave', () => { vl.setAttribute('opacity', 0); tip.style.opacity = 0; });
+  };
+  let lastW = 0;
+  new ResizeObserver(() => { if (box.clientWidth !== lastW) { lastW = box.clientWidth; draw(); } }).observe(box);
+  charts.push(draw);
+}
+function niceTicks(a, b, n) {
+  const span = b - a, step0 = span / n, mag = 10 ** Math.floor(Math.log10(step0)), err = step0 / mag;
+  const step = (err >= 7.5 ? 10 : err >= 3.5 ? 5 : err >= 1.5 ? 2 : 1) * mag;
+  const out = []; for (let v = Math.ceil(a / step) * step; v <= b + 1e-9; v += step) out.push(+v.toFixed(10)); return out;
+}
+const S = (arr, k) => arr.map((d) => ({x: d.x, y: d[k]}));
+const two = (k) => [{label: 'log π + H', color: 'var(--new)', width: 2.5, data: S(D.gauss, k)}, {label: 'V_BC', color: 'var(--old)', data: S(D.vbc, k)}];
+const P01 = {domain: [0, 1], ticks: [0, .25, .5, .75, 1], fmt: pct};
+lineChart(document.getElementById('f-succ'), two('success_rate'), {...P01, ref: BASE, aria: 'Success rate of both versions over online steps'});
+lineChart(document.getElementById('f-bc'), two('bc_share'), {...P01, aria: 'Share of BC actions chosen by Q2RL, both versions'});
+lineChart(document.getElementById('f-bcq'), two('bc_q'), {fmt: (v) => Math.round(v), aria: 'Q value of the BC action, both versions'});
+lineChart(document.getElementById('f-rlq'), two('rl_q'), {fmt: (v) => Math.round(v), aria: 'Q value of the RL action, both versions'});
+lineChart(document.getElementById('f-len'), two('ep_len'), {domain: [0, 300], ticks: [0, 100, 200, 300], fmt: (v) => Math.round(v), aria: 'Average episode length, both versions'});
+lineChart(document.getElementById('f-lp'), [
+  {label: 'log π', color: 'var(--new)', markers: false, data: D.gauss_sampling.map((d) => ({x: d.x, y: d.lp}))},
+  {label: 'H', color: 'var(--h)', dash: '6 4', markers: false, data: D.gauss_sampling.map((d) => ({x: d.x, y: d.h}))}],
+  {fmt: (v) => (Math.abs(v) < 10 ? v.toFixed(1) : Math.round(v)), aria: 'Estimated log pi and entropy of the BC action over online steps'});
+lineChart(document.getElementById('f-can'), [
+  {label: 'Success rate', color: 'var(--h)', width: 2.5, data: S(D.can, 'success_rate')},
+  {label: 'BC share', color: 'var(--v)', data: S(D.can, 'bc_share')}], {...P01, ref: BASE, xmax: 500000, aria: 'Can V_BC run: success rate and BC share over 500k online steps'});
+
+for (const b of document.querySelectorAll('.seg button')) b.addEventListener('click', () => {
+  XMAX = +b.dataset.x;
+  for (const o of document.querySelectorAll('.seg button')) o.setAttribute('aria-pressed', String(o === b));
+  for (const f of charts) f();
+});
+
+// ---- table
+{
+  const te = document.getElementById('t-eval');
+  const xs = [...new Set([...D.gauss, ...D.vbc].map((d) => d.x))].sort((a, b) => a - b);
+  const f = (d, k, fn) => (d && d[k] != null ? fn(d[k]) : '–');
+  for (const x of xs) {
+    const g = at(D.gauss, x), v = at(D.vbc, x), tr = el('tr');
+    const cells = [comma(x), f(g, 'success_rate', pct), f(v, 'success_rate', pct), f(g, 'bc_share', pct), f(v, 'bc_share', pct),
+      f(g, 'bc_q', (q) => q.toFixed(1)), f(v, 'bc_q', (q) => q.toFixed(1)), f(g, 'rl_q', (q) => q.toFixed(1)), f(v, 'rl_q', (q) => q.toFixed(1))];
+    cells.forEach((c, i) => { const td = el('td', '', c); if (i === 1 && g && v && g.success_rate < v.success_rate) td.className = 'bad'; tr.append(td); });
+    te.append(tr);
+  }
+}
+</script>
+</body>
+</html>
