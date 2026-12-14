@@ -345,6 +345,13 @@ def main(_):
             eval_info["bc_q"] = stats["bc_q"]
             eval_info["differential_entropy"] = stats["differential_entropy"]
             eval_info["bc_actions"] = stats["bc_actions"]
+            # DIFFUSION: the parts of Q_BC = V + log pi + H, to see what each term contributes.
+            for k in ("v", "bc_log_prob", "bc_entropy"):
+                if k in stats:
+                    eval_info[k] = stats[k]
+            if "v" in stats:
+                eval_info["bc_q_minus_v"] = stats["bc_q"] - stats["v"]
+                eval_info["rl_q_minus_bc_q"] = stats["rl_q"] - stats["bc_q"]
         wandb_logger.log({"evaluation": eval_info}, step=step_number)
 
     ## Initial rollouts for Q estimation

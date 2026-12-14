@@ -576,6 +576,7 @@ class Q2RLAgent_RS(flax.struct.PyTreeNode):
                 "bc_q": jnp.mean(bc_q),
                 "bc_entropy": jnp.mean(bc_entropy),
                 "bc_log_prob": jnp.mean(bc_log_prob),
+                "v": jnp.mean(v),
                 "bc_actions": jnp.mean((bc_q-rl_q>0))
             }
             return final_action, info
