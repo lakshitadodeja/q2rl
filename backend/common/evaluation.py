@@ -446,7 +446,8 @@ def evaluate_and_record_videos_q2rl_robosuite(
             if truncated:
                 success += 1
             average_return += r
-            average_traj_length += 1
+            # DIFFUSION Q-chunking: count environment steps, not chunk steps
+            average_traj_length += info.get("chunk_env_steps", 1) if isinstance(info, dict) else 1
             add_to(stats, flatten(info))
             if sample_info:
                 add_to(stats, flatten(sample_info))

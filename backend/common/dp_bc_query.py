@@ -33,6 +33,13 @@ environment resets (``ResetsBC`` does this automatically). The finetune env and 
 env therefore need separate instances, each with its own loaded policy, because the action
 queue lives inside the policy object. With an estimator, the queue is this object's own
 plan of sampled chunks instead of the policy's queue.
+
+Q-chunking (``chunk_h`` > 1): every call starts a new plan and returns the first ``chunk_h``
+actions of the chunk flattened to one (chunk_h * D,) vector, executed open loop by
+``ActionChunkWrapper`` as one MDP step. log pi and H are then those of the whole chunk: the
+fit is over the chunk_h * D flattened sample vectors (for the diagonal Gaussian this equals
+the sum of the per-step terms). The wrapper feeds the observations between chunk starts to
+``observe()`` so the policy's frame history stays one frame per environment step.
 """
 import collections
 
@@ -87,11 +94,16 @@ def kde_logprob_entropy(action, samples, min_std, bandwidth=None):
 
 class DiffusionBCQuery:
     def __init__(self, rollout_policy, observation_horizon, exec_horizon=None,
-                 logprob_estimator="none", num_samples=10, min_std=1e-2, kde_bandwidth=None):
+                 logprob_estimator="none", num_samples=10, min_std=1e-2, kde_bandwidth=None,
+                 chunk_h=1):
         self.policy = rollout_policy            # robomimic RolloutPolicy
         self.To = int(observation_horizon)
         self._frames = collections.deque(maxlen=self.To)
         algo_cfg = rollout_policy.policy.algo_config
+        self.chunk_h = int(chunk_h)
+        if self.chunk_h > 1:
+            assert exec_horizon in (None, self.chunk_h), "with chunk_h, exec_horizon must equal it"
+            exec_horizon = self.chunk_h
         if exec_horizon is not None:
             # Only the number of executed actions changes; the network still predicts the
             # same chunk. The action queue is rebuilt with this length on every reset().
@@ -120,6 +132,10 @@ class DiffusionBCQuery:
         self.policy.policy.action_queue.clear()
         self._plan = None
 
+    def observe(self, ob):
+        """Add an observation the policy saw but was not queried on (inside an executed chunk)."""
+        self._stacked(ob)
+
     def _stacked(self, ob):
         if not self._frames:
             self._frames.extend([ob] * self.To)
@@ -145,17 +161,35 @@ class DiffusionBCQuery:
         d = ObsUtils.unnormalize_dict(d, normalization_stats=stats)
         return PyUtils.action_dict_to_vector(d, action_keys=keys).reshape(ac.shape)
 
-    def _sample_plan(self, stacked_ob):
-        """Denoise num_samples + 1 chunks for one observation in one batch: (N + 1, Ta, D)."""
+    def _sample_plan(self, stacked_ob, n=None):
+        """Denoise n (default num_samples + 1) chunks for one observation in one batch: (n, Ta, D)."""
         algo = self.policy.policy
         ob = self.policy._prepare_observation(stacked_ob)   # {k: (1, To, ...)}
-        n = self.num_samples + 1
+        n = self.num_samples + 1 if n is None else n
         ob = {k: v.expand(n, *v.shape[1:]).contiguous() for k, v in ob.items()}
         with torch.no_grad():
             chunks = algo._get_action_trajectory(obs_dict=ob)  # (n, Ta, D), normalized
         return self._unnormalize(chunks.detach().cpu().numpy().astype(np.float64))
 
+    def _call_chunk(self, ob, log_prob):
+        """Q-chunking: a new plan every call; returns the flattened (chunk_h * D,) chunk."""
+        plan = self._sample_plan(self._stacked(ob), n=1 if self.estimator == "none" else None)
+        flat = plan[:, : self.chunk_h].reshape(plan.shape[0], -1)   # (n, chunk_h * D)
+        action = flat[0].astype(np.float32)
+        if not log_prob:
+            return action
+        if self.estimator == "none":
+            return action, 0.0, 0.0
+        if self.estimator == "gaussian":
+            lp, ent = gaussian_logprob_entropy(flat[0], flat[1:], self.min_std)
+        else:
+            lp, ent = kde_logprob_entropy(flat[0], flat[1:], self.min_std, self.kde_bandwidth)
+        return action, lp, ent
+
     def __call__(self, ob, log_prob=True, goal=None):
+        if self.chunk_h > 1:
+            assert goal is None, "goal-conditioned policies are not supported with chunk_h"
+            return self._call_chunk(ob, log_prob)
         if self.estimator == "none":
             action = self.policy(ob=self._stacked(ob), goal=goal)
             if not log_prob:
@@ -196,6 +230,49 @@ def raw_robosuite_env(rm_env):
     while not isinstance(e, EnvRobosuite):
         e = e.env
     return e.env
+
+
+class ActionChunkWrapper:
+    """Runs a flattened chunk of h actions as one environment step (Q-chunking).
+
+    ``step(action)`` executes the h actions in order and returns the observation after the last
+    one, the in-chunk discounted reward sum ``sum_i discount**i * r_i``, and the flags of the
+    last executed step; a chunk stops early when the episode ends. ``info["chunk_env_steps"]``
+    is the number of environment steps executed. The agent's discount must be discount**h.
+    The observations after steps 1..h-1 go to ``bc_query.observe`` (converted by ``to_bc_obs``)
+    so the Diffusion Policy's frame history keeps one frame per environment step.
+    """
+
+    def __init__(self, env, h, discount, bc_query=None, to_bc_obs=None):
+        import gym
+
+        self.env, self.h, self.discount = env, int(h), float(discount)
+        self.bc_query, self.to_bc_obs = bc_query, to_bc_obs
+        base = env.action_space
+        self.base_dim = int(base.shape[0])
+        self.action_space = gym.spaces.Box(np.tile(base.low, self.h), np.tile(base.high, self.h),
+                                           dtype=base.dtype)
+        self.observation_space = env.observation_space
+
+    def reset(self, *args, **kwargs):
+        return self.env.reset(*args, **kwargs)
+
+    def step(self, action):
+        acts = np.asarray(action).reshape(self.h, self.base_dim)
+        total = 0.0
+        for i, a in enumerate(acts):
+            ob, r, terminated, truncated, info = self.env.step(a)
+            total += (self.discount ** i) * r
+            if terminated or truncated:
+                break
+            if i < self.h - 1 and self.bc_query is not None:
+                self.bc_query.observe(self.to_bc_obs(ob))
+        info = dict(info) if isinstance(info, dict) else {}
+        info["chunk_env_steps"] = i + 1
+        return ob, total, terminated, truncated, info
+
+    def __getattr__(self, name):
+        return getattr(self.env, name)
 
 
 class ResetsBC(RobosuiteStateWrapper):

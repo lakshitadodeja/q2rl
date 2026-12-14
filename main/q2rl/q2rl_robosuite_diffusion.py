@@ -16,7 +16,7 @@ from ml_collections import config_flags
 from backend.agents import agents
 from backend.common import wandb
 from backend.common.evaluation import evaluate_and_record_videos_q2rl_robosuite
-from backend.common.dp_bc_query import DiffusionBCQuery, ResetsBC, raw_robosuite_env  # DIFFUSION
+from backend.common.dp_bc_query import ActionChunkWrapper, DiffusionBCQuery, ResetsBC, raw_robosuite_env  # DIFFUSION
 from backend.common.resume_state import save_resume_state, load_resume_state  # DIFFUSION
 from backend.common.wandb import WandBLogger, _recursive_flatten_dict
 from backend.data.replay_buffer import ReplayBuffer_Q2RL
@@ -137,6 +137,24 @@ flags.DEFINE_enum(
 flags.DEFINE_integer("dp_bc_num_samples", 10, "DIFFUSION: samples per observation for --dp_bc_logprob.")
 flags.DEFINE_float("dp_bc_min_std", 1e-2, "DIFFUSION: per-dimension std floor of the fitted distribution.")
 flags.DEFINE_float("dp_bc_kde_bandwidth", None, "DIFFUSION: fixed KDE bandwidth (default: Scott's rule).")
+flags.DEFINE_integer(
+    "chunk_h", 1,
+    "DIFFUSION Q-chunking: >1 makes one MDP step a chunk of chunk_h actions (ActionChunkWrapper). "
+    "The RL actor and critic act on the flattened chunk, the BC proposal is the first chunk_h "
+    "actions of the Diffusion Policy's chunk (log pi / H over the whole chunk), and the discount "
+    "becomes discount**chunk_h. num_online_steps, eval/log/save/resume intervals and the logged "
+    "step stay in ENVIRONMENT steps; the loop runs num_online_steps // chunk_h chunk steps.",
+)
+flags.DEFINE_bool(
+    "dp_render_offscreen", True,
+    "DIFFUSION: create the envs with an offscreen renderer (needed for eval videos). False lets a "
+    "run without videos (e.g. a smoke test) work on a CPU node without EGL.",
+)
+flags.DEFINE_bool(
+    "chunk_match_updates", True,
+    "DIFFUSION Q-chunking: run chunk_h high-UTD updates per chunk step, i.e. the same number of "
+    "gradient updates per environment step as without chunking (as in the Q-chunking code).",
+)
 
 config_flags.DEFINE_config_file(
     "config",
@@ -212,14 +230,20 @@ def main(_):
     bc_est_kwargs = dict(
         logprob_estimator=FLAGS.dp_bc_logprob, num_samples=FLAGS.dp_bc_num_samples,
         min_std=FLAGS.dp_bc_min_std, kde_bandwidth=FLAGS.dp_bc_kde_bandwidth,
+        chunk_h=FLAGS.chunk_h,
     )
+    H_CHUNK = FLAGS.chunk_h
+    assert H_CHUNK >= 1
+    if H_CHUNK > 1:
+        for name in ("num_online_steps", "eval_interval", "log_interval", "save_interval", "resume_save_interval"):
+            assert getattr(FLAGS, name) % H_CHUNK == 0, f"--{name} must be divisible by --chunk_h"
     print_green(f"BC log-prob / entropy estimator: {bc_est_kwargs}")
     bc_query = DiffusionBCQuery(robomimic_agent, obs_horizon, exec_horizon=FLAGS.dp_exec_horizon, **bc_est_kwargs)
     print_green(f"Diffusion Policy executes {bc_query.exec_horizon} action(s) per predicted chunk")
     rm_env, _ = FileUtils.env_from_checkpoint(
         ckpt_dict=ckpt_dict, 
         render=FLAGS.render, 
-        render_offscreen=True, 
+        render_offscreen=FLAGS.dp_render_offscreen, 
         verbose=True,
         )
     # DIFFUSION: rm_env is FrameStackWrapper(EnvRobosuite(robosuite env)) in robomimic 0.5.0;
@@ -242,7 +266,7 @@ def main(_):
     eval_rm_env, _ = FileUtils.env_from_checkpoint(
     ckpt_dict=ckpt_dict, 
     render=FLAGS.render, 
-    render_offscreen=True, 
+    render_offscreen=FLAGS.dp_render_offscreen, 
     verbose=True,
     )
     eval_suite_env = raw_robosuite_env(eval_rm_env)  # DIFFUSION: see above
@@ -266,6 +290,22 @@ def main(_):
         robomimic_obs = ObsUtils.process_obs_dict(robomimic_obs)
         return robomimic_obs
 
+    # DIFFUSION Q-chunking: one MDP step = H_CHUNK environment steps.
+    if H_CHUNK > 1:
+        finetune_env = ActionChunkWrapper(finetune_env, H_CHUNK, FLAGS.discount, bc_query, get_robomimic_obs)
+        eval_env = ActionChunkWrapper(eval_env, H_CHUNK, FLAGS.discount, eval_bc_query, get_robomimic_obs)
+        print_green(f"Q-chunking: chunk of {H_CHUNK} actions per MDP step, action dim {finetune_env.action_space.shape[0]}, "
+                    f"discount {FLAGS.discount}**{H_CHUNK} = {FLAGS.discount ** H_CHUNK:.4f}")
+    CHUNK_DISCOUNT = FLAGS.discount ** H_CHUNK
+    # loop steps (chunk steps) <-> environment steps; logged steps stay in environment steps
+    ONLINE_ITERS = FLAGS.num_online_steps // H_CHUNK
+    EVAL_EVERY, LOG_EVERY = FLAGS.eval_interval // H_CHUNK, FLAGS.log_interval // H_CHUNK
+    SAVE_EVERY, RESUME_EVERY = FLAGS.save_interval // H_CHUNK, FLAGS.resume_save_interval // H_CHUNK
+    VIDEO_EVERY = max(1, FLAGS.video_interval // H_CHUNK)
+
+    def log_step(step):
+        return int((step - FLAGS.num_q_est_steps) * H_CHUNK + (FLAGS.max_traj_length * FLAGS.num_eval_rollouts))
+
     # DIFFUSION: bc_query / eval_bc_query return (action, 0.0, 0.0). The zeros are a
     # TEMPORARY phase-1 simplification (V_BC only), not real log-prob or entropy values.
     # Each env's reset() also resets its BC query (episode boundaries for the DP history
@@ -288,7 +328,7 @@ def main(_):
         finetune_env.action_space,
         capacity=FLAGS.replay_buffer_capacity,
         seed=FLAGS.seed,
-        discount=FLAGS.discount,
+        discount=CHUNK_DISCOUNT,
     )
 
     online_replay_buffer = online_replay_buffer_type(
@@ -296,16 +336,19 @@ def main(_):
         finetune_env.action_space,
         capacity=FLAGS.replay_buffer_capacity,
         seed=FLAGS.seed,
-        discount=FLAGS.discount,
+        discount=CHUNK_DISCOUNT,
     )
 
+    agent_kwargs = dict(FLAGS.config.agent_kwargs)
+    # Q-chunking: the critic bootstraps over a chunk, so its discount is (per-step discount)**chunk_h.
+    agent_kwargs["discount"] = agent_kwargs.get("discount", FLAGS.discount) ** H_CHUNK
     agent = agents[FLAGS.agent].create(
         rng=construct_rng,
         observations=finetune_env.observation_space.sample(),
         actions=finetune_env.action_space.sample(),
         encoder_def=None,
         shared_encoder=False,
-        **FLAGS.config.agent_kwargs,
+        **agent_kwargs,
         bc_weight = FLAGS.bc_weight,
     )
 
@@ -442,7 +485,7 @@ def main(_):
     timer = Timer()
     if step == 0:
         step=step+1
-    for _ in tqdm.tqdm(range(step, FLAGS.num_online_steps + FLAGS.num_q_est_steps)):
+    for _ in tqdm.tqdm(range(step, ONLINE_ITERS + FLAGS.num_q_est_steps)):
 
         ##Q Estimation
         if step < FLAGS.num_q_est_steps:
@@ -489,22 +532,21 @@ def main(_):
             if len(online_replay_buffer._allow_idxs) == 0:
                 continue
             
-            batch = online_replay_buffer.sample(FLAGS.batch_size)
-
-            
-            agent, update_info = agent.update_high_utd(
-                                    batch,
-                                    utd_ratio=FLAGS.utd,
-                                )
+            for _ in range(H_CHUNK if FLAGS.chunk_match_updates else 1):
+                batch = online_replay_buffer.sample(FLAGS.batch_size)
+                agent, update_info = agent.update_high_utd(
+                                        batch,
+                                        utd_ratio=FLAGS.utd,
+                                    )
         
 
-        if step % FLAGS.log_interval == 0:
+        if step % LOG_EVERY == 0:
             update_info = jax.device_get(update_info)
-            wandb_logger.log({"training": update_info}, step=int(step-FLAGS.num_q_est_steps + (FLAGS.max_traj_length * FLAGS.num_eval_rollouts)))
+            wandb_logger.log({"training": update_info}, step=log_step(step))
             sample_info = jax.device_get(sample_info)
-            wandb_logger.log({"sampling": sample_info}, step=int(step-FLAGS.num_q_est_steps + (FLAGS.max_traj_length * FLAGS.num_eval_rollouts)))
+            wandb_logger.log({"sampling": sample_info}, step=log_step(step))
         
-        if step >= FLAGS.num_q_est_steps and step % FLAGS.eval_interval == 0:
+        if step >= FLAGS.num_q_est_steps and step % EVAL_EVERY == 0:
             timer.tick("total")
             with timer.context("eval step"):
                 policy_fn = partial(
@@ -515,8 +557,8 @@ def main(_):
                 eval_func = partial(
                     evaluate_and_record_videos_q2rl_robosuite,
                     clip_action=FLAGS.clip_action,
-                    step_number=int(step - FLAGS.num_q_est_steps + (FLAGS.max_traj_length * FLAGS.num_eval_rollouts)),
-                    record_video=True if step % FLAGS.video_interval == 0 else False,
+                    step_number=log_step(step),
+                    record_video=True if step % VIDEO_EVERY == 0 else False,
                     wandb_logger=wandb_logger,
                     img_obs=False
                 )
@@ -526,22 +568,22 @@ def main(_):
                     policy_fn=policy_fn,
                     bc_fn=bc_fn,
                     eval_func=eval_func,
-                    step_number=int(step - FLAGS.num_q_est_steps + (FLAGS.max_traj_length * FLAGS.num_eval_rollouts)),
+                    step_number=log_step(step),
                     wandb_logger=wandb_logger,
                 )
             timer.tock("total")
-            wandb_logger.log({"timer": timer.get_average_times()}, step=int(step - FLAGS.num_q_est_steps + (FLAGS.max_traj_length * FLAGS.num_eval_rollouts)))
+            wandb_logger.log({"timer": timer.get_average_times()}, step=log_step(step))
 
 
-        if step % FLAGS.save_interval == 0 or step == FLAGS.num_q_est_steps:
+        if step % SAVE_EVERY == 0 or step == FLAGS.num_q_est_steps:
             logging.info("Saving checkpoint...")
             checkpoint_path = checkpoints.save_checkpoint(
-                save_dir, agent, step=int(step - FLAGS.num_q_est_steps + (FLAGS.max_traj_length * FLAGS.num_eval_rollouts)), keep=30
+                save_dir, agent, step=log_step(step), keep=30
             )
             logging.info("Saved checkpoint to %s", checkpoint_path)
 
         # DIFFUSION: periodic resume state (also guards against hitting the Slurm time limit)
-        if step > FLAGS.num_q_est_steps and step % FLAGS.resume_save_interval == 0:
+        if step > FLAGS.num_q_est_steps and step % RESUME_EVERY == 0:
             dropped = save_resume_state(resume_path, step + 1, rng, agent, online_replay_buffer)
             logging.info("Saved resume state (next step %d, %d partial transitions left out) to %s",
                          step + 1, dropped, resume_path)
