@@ -397,6 +397,7 @@ class ReplayBuffer_Q2RL(ReplayBuffer):
         next_observation_space: Optional[gym.Space] = None,
         seed: Optional[int] = None,
         discount: Optional[float] = None,
+        with_bc_valid: bool = False,
     ):
         """
         Args:
@@ -406,6 +407,7 @@ class ReplayBuffer_Q2RL(ReplayBuffer):
             next_observation_space: Space for next observations (defaults to observation_space).
             seed: Optional random seed.
             discount: Discount factor for MC return computation (required).
+            with_bc_valid: also store a "bc_valid" flag (see backend/data/chunk_windows.py).
         """
         assert discount is not None, "ReplayBufferMC requires a discount factor"
         super().__init__(
@@ -416,6 +418,9 @@ class ReplayBuffer_Q2RL(ReplayBuffer):
             seed,
             discount,
         )
+
+        if with_bc_valid:
+            self.dataset_dict["bc_valid"] = np.empty((capacity,), dtype=np.float32)
 
         mc_returns = np.empty((capacity,), dtype=np.float32)
         self.dataset_dict["mc_returns"] = mc_returns
@@ -432,7 +437,7 @@ class ReplayBuffer_Q2RL(ReplayBuffer):
         self._allow_idxs = []
         self._traj_start_idx = 0
 
-    def insert(self, data_dict: DatasetDict):
+    def insert(self, data_dict: DatasetDict, traj_mc_returns=None):
         """
         Insert a transition and compute MC returns at episode end.
 
@@ -442,6 +447,10 @@ class ReplayBuffer_Q2RL(ReplayBuffer):
 
         Args:
             data_dict: Transition dict with 'dones' flag and standard fields.
+            traj_mc_returns: with the last transition of a trajectory, the MC returns of all its
+                transitions, instead of computing them here. Q-chunking needs this: the rule
+                that gives failed sparse-reward episodes r / (1 - gamma) compares each reward
+                with the one-step penalty, which summed chunk rewards never equal.
         """
         # assumes replay buffer capacity is more than the number of online steps
         assert self._size < self._capacity, "replay buffer has reached capacity"
@@ -465,7 +474,7 @@ class ReplayBuffer_Q2RL(ReplayBuffer):
                 rewards,
                 masks,
                 self._discount,
-            )
+            ) if traj_mc_returns is None else traj_mc_returns
 
             self._allow_idxs.extend(
                 list(range(self._traj_start_idx, self._insert_index + 1))

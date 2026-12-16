@@ -239,6 +239,8 @@ class ActionChunkWrapper:
     one, the in-chunk discounted reward sum ``sum_i discount**i * r_i``, and the flags of the
     last executed step; a chunk stops early when the episode ends. ``info["chunk_env_steps"]``
     is the number of environment steps executed. The agent's discount must be discount**h.
+    ``last_chunk_steps`` lists those steps as dicts (observations, next_observations, actions,
+    rewards, terminated, truncated), for per-step returns and overlapping chunk windows.
     The observations after steps 1..h-1 go to ``bc_query.observe`` (converted by ``to_bc_obs``)
     so the Diffusion Policy's frame history keeps one frame per environment step.
     """
@@ -253,15 +255,23 @@ class ActionChunkWrapper:
         self.action_space = gym.spaces.Box(np.tile(base.low, self.h), np.tile(base.high, self.h),
                                            dtype=base.dtype)
         self.observation_space = env.observation_space
+        self._ob = None
+        self.last_chunk_steps = []
 
     def reset(self, *args, **kwargs):
-        return self.env.reset(*args, **kwargs)
+        out = self.env.reset(*args, **kwargs)
+        self._ob = out[0]
+        return out
 
     def step(self, action):
         acts = np.asarray(action).reshape(self.h, self.base_dim)
         total = 0.0
+        steps = []
         for i, a in enumerate(acts):
             ob, r, terminated, truncated, info = self.env.step(a)
+            steps.append(dict(observations=self._ob, next_observations=ob, actions=a, rewards=r,
+                              terminated=terminated, truncated=truncated))
+            self._ob = ob
             total += (self.discount ** i) * r
             if terminated or truncated:
                 break
@@ -269,6 +279,7 @@ class ActionChunkWrapper:
                 self.bc_query.observe(self.to_bc_obs(ob))
         info = dict(info) if isinstance(info, dict) else {}
         info["chunk_env_steps"] = i + 1
+        self.last_chunk_steps = steps
         return ob, total, terminated, truncated, info
 
     def __getattr__(self, name):

@@ -20,6 +20,8 @@ from backend.common.dp_bc_query import ActionChunkWrapper, DiffusionBCQuery, Res
 from backend.common.resume_state import save_resume_state, load_resume_state  # DIFFUSION
 from backend.common.wandb import WandBLogger, _recursive_flatten_dict
 from backend.data.replay_buffer import ReplayBuffer_Q2RL
+from backend.data.chunk_windows import overlapping_chunk_transitions
+from backend.envs.env_common import calc_return_to_go
 
 from backend.utils.timer_utils import Timer
 import robomimic.utils.file_utils as FileUtils
@@ -151,6 +153,12 @@ flags.DEFINE_bool(
     "run without videos (e.g. a smoke test) work on a CPU node without EGL.",
 )
 flags.DEFINE_bool(
+    "chunk_overlap", False,
+    "DIFFUSION Q-chunking: fill the online replay buffer with the chunk_h-step window starting at "
+    "every environment step (as the Q-chunking code samples), not only with the executed chunks. "
+    "Q estimation still uses the executed chunks only (see backend/data/chunk_windows.py).",
+)
+flags.DEFINE_bool(
     "chunk_match_updates", True,
     "DIFFUSION Q-chunking: run chunk_h high-UTD updates per chunk step, i.e. the same number of "
     "gradient updates per environment step as without chunking (as in the Q-chunking code).",
@@ -234,6 +242,7 @@ def main(_):
     )
     H_CHUNK = FLAGS.chunk_h
     assert H_CHUNK >= 1
+    assert H_CHUNK > 1 or not FLAGS.chunk_overlap, "--chunk_overlap needs --chunk_h > 1"
     if H_CHUNK > 1:
         for name in ("num_online_steps", "eval_interval", "log_interval", "save_interval", "resume_save_interval"):
             assert getattr(FLAGS, name) % H_CHUNK == 0, f"--{name} must be divisible by --chunk_h"
@@ -337,7 +346,22 @@ def main(_):
         capacity=FLAGS.replay_buffer_capacity,
         seed=FLAGS.seed,
         discount=CHUNK_DISCOUNT,
+        with_bc_valid=FLAGS.chunk_overlap,
     )
+
+    def step_returns(steps):
+        """Q-chunking: Monte Carlo return from every environment step of a finished episode.
+
+        Computed from the per-step rewards, so failed episodes get r / (1 - gamma) exactly as
+        without chunking (summed chunk rewards would not trigger that rule).
+        """
+        return calc_return_to_go(FLAGS.env, [s["rewards"] for s in steps],
+                                 [s["masks"] for s in steps], FLAGS.discount)
+
+    def add_chunk_steps(ep_steps):
+        for s in finetune_env.last_chunk_steps:
+            s["masks"] = 1.0 - (s["truncated"] if FLAGS.fix_masks_and_done else s["terminated"])
+            ep_steps.append(s)
 
     agent_kwargs = dict(FLAGS.config.agent_kwargs)
     # Q-chunking: the critic bootstraps over a chunk, so its discount is (per-step discount)**chunk_h.
@@ -411,6 +435,7 @@ def main(_):
             observation, info = finetune_env.reset()
             done = False
             truncated = False
+            ep_steps, ep_starts = [], []   # Q-chunking: this episode's env steps, chunk starts
             i=0
             while not done and not truncated:
                 i+=1
@@ -432,12 +457,19 @@ def main(_):
                     )
                 
                 q_est_rollouts.append(transition)
-                rollout_replay_buffer.insert(transition)
+                traj_mc = None
+                if H_CHUNK > 1:
+                    ep_starts.append(len(ep_steps))
+                    add_chunk_steps(ep_steps)
+                    if done or truncated:
+                        traj_mc = step_returns(ep_steps)[ep_starts]
+                rollout_replay_buffer.insert(transition, traj_mc_returns=traj_mc)
                 observation = next_observation
         with open(FLAGS.replay_path, "wb") as f:
             pickle.dump(q_est_rollouts, f)
 
     elif step==0 and FLAGS.replay_path is not None:  ## Use already loaded rollouts to continue Q estimation
+        assert H_CHUNK == 1, "saved rollouts have no per-step rewards; collect new ones with --chunk_h"
         print("Loading trajs")
         with open(FLAGS.replay_path, "rb") as f:
             trajs = pickle.load(f)
@@ -481,6 +513,7 @@ def main(_):
     observation, info = finetune_env.reset()
     done = False
     sample_info = None
+    ep_steps, ep_chunks = [], {}   # Q-chunking: the running episode's env steps, {start: chunk}
 
     timer = Timer()
     if step == 0:
@@ -522,7 +555,23 @@ def main(_):
                 bc_entropy=bc_entropy,
                 bc_actions=bc_action,
             )
-            online_replay_buffer.insert(transition)
+            if H_CHUNK == 1:
+                online_replay_buffer.insert(transition)
+            else:
+                # Q-chunking: insert when the episode ends (only finished ones are sampled anyway)
+                ep_chunks[len(ep_steps)] = transition
+                add_chunk_steps(ep_steps)
+                if done or truncated:
+                    ep_returns = step_returns(ep_steps)
+                    if FLAGS.chunk_overlap:
+                        new = overlapping_chunk_transitions(ep_steps, ep_chunks, H_CHUNK, FLAGS.discount)
+                        starts = [t.pop("start") for t in new]
+                    else:
+                        starts, new = list(ep_chunks), list(ep_chunks.values())
+                    for t in new:
+                        online_replay_buffer.insert(
+                            t, traj_mc_returns=ep_returns[starts] if t is new[-1] else None)
+                    ep_steps, ep_chunks = [], {}
 
             observation = next_observation
             if done or truncated:
@@ -597,6 +646,10 @@ def main(_):
         dropped = save_resume_state(resume_path, step, rng, agent, online_replay_buffer)
         print_green(f"saved resume state: next step {step}, {dropped} partial transitions left out: {resume_path}")
     
+    if H_CHUNK > 1:
+        n_buf = len(online_replay_buffer)
+        n_bc = int(online_replay_buffer.dataset_dict["bc_valid"][:n_buf].sum()) if FLAGS.chunk_overlap else n_buf
+        print_green(f"Q-chunking online buffer: {n_buf} transitions, {n_bc} from executed chunks; overlap {FLAGS.chunk_overlap}")
     print_green(f"agent update count (agent.state.step): {int(agent.state.step)}")  # DIFFUSION: for the smoke test
     print("training complete!")
 
