@@ -14,7 +14,7 @@ import numpy as np
 from absl import flags
 
 from backend.data.dataset import Dataset, DatasetDict, _sample
-from backend.envs.env_common import calc_return_to_go
+from backend.envs.returns import calc_return_to_go
 from typing import Iterable, Optional
 
 

@@ -29,7 +29,8 @@ The bundled `robomimic/` sources are pinned to [ARISE-Initiative/robomimic commi
 
 The [algorithm diff](docs/flow_policy_vs_diffusion.patch) records the changes relative to the pinned Diffusion implementation. Original license files are retained.
 
-Only the BC training and evaluation path has been validated. The original Q2RL online training programs have not been revalidated against the upgraded framework. Flow has not been integrated into Q2RL's Q estimation or Q gating. Use the separate legacy q2rl checkout and environment for the earlier online experiments.
+The [state-based Q2RL trainer](README.md#q2rl-with-action-chunks) uses a frozen Flow BC policy for Q estimation and gating. It supports both Gaussian and Flow Matching RL actors. The training instructions below cover the standalone behavior policy.
+
 
 ## Algorithm
 

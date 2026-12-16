@@ -33,7 +33,87 @@ Current Lift experiments use v15 data, robosuite 1.5.1 and MuJoCo 3.2.3. Full-da
 - [Flow implementation and experiment documentation](FLOW_POLICY.md)
 - [Historical v1.4.1 results](docs/results/lift_flow_seed1_2000/README.md)
 
-The model directories provide verified Release downloaders. Keep the Release assets available. Use the matching environment in each model's manifest; the historical setup_oscar.sh profile uses older simulator versions. Q2RL online integration is a separate validation task.
+The model directories provide verified Release downloaders. Keep the Release assets available. Use the matching environment in each model's manifest; the historical setup_oscar.sh profile uses older simulator versions.
+
+## Q2RL with action chunks
+
+The [state trainer](main/q2rl/q2rl_state_chunks.py) supports Lift and Can with
+a frozen Flow Matching behavior policy (BC) and a trainable Gaussian or Flow
+actor. At each decision, Q-gating compares the RL proposal's minimum critic
+estimate with the BC value. It executes up to five actions from one proposal
+and stops early on success or timeout. The TD backup discounts by the actual
+number of steps executed and uses an RL proposal for the next chunk.
+
+### Environment and checkpoints
+
+Run from the repository root. Use a separate Python 3.10 environment for
+robosuite 1.5.1 and MuJoCo 3.2.3. The original installation profile below
+targets older simulator versions.
+
+```bash
+python3.10 -m venv .venv-chunks
+source .venv-chunks/bin/activate
+python -m pip install 'setuptools<82' wheel
+python -m pip install -r scripts/flow/requirements-state-v15.txt -e ./robomimic
+export PYTHONPATH="$PWD/robomimic:$PWD${PYTHONPATH:+:$PYTHONPATH}"
+export USE_FLAX=0 MUJOCO_GL=disable
+python -m unittest discover -s tests -v
+```
+
+The JAX packages above support CPU checks. For GPU training, install a
+compatible CUDA build of JAX 0.4.33 and PyTorch 2.9.0 and verify that both
+frameworks see the GPU. Can runs the frozen BC policy in a separate process.
+
+| Task | Frozen BC | Configuration |
+|---|---|---|
+| Lift | Full-data epoch 8 | [Lift v15](pretrained_models/lift_flow_v15_full_seed1/config.json) |
+| Can | Epoch 28 | [Can v15](experiments/configs/flow/can_low_dim_v15.json) |
+
+Use the [Lift downloader](pretrained_models/lift_flow_v15_full_seed1/README.md)
+with `--checkpoint early`. Provide a matching local Can checkpoint for Can.
+Each command below starts one independent run and requires a fresh output directory.
+
+### Training and evaluation
+
+The [launcher](scripts/flow/train_state_chunks.sh) takes the task, RL actor,
+BC checkpoint path, output directory, training seed and an optional Flow Q
+coefficient. The examples use seed 0. Use seeds 10 and 20 for repeats and
+choose distinct output paths.
+
+```bash
+lift=pretrained_models/lift_flow_v15_full_seed1/model_epoch_8.pth
+can=/path/to/can/model_epoch_28.pth
+bash scripts/flow/train_state_chunks.sh lift gaussian "$lift" results/lift-gaussian-s0 0
+bash scripts/flow/train_state_chunks.sh lift flow "$lift" results/lift-flow-q07-s0 0 0.7
+bash scripts/flow/train_state_chunks.sh lift flow "$lift" results/lift-flow-q014-s0 0 0.14
+bash scripts/flow/train_state_chunks.sh lift flow "$lift" results/lift-flow-q007-s0 0 0.07
+bash scripts/flow/train_state_chunks.sh can flow "$can" results/can-flow-q007-s0 0 0.07
+```
+
+The default schedule collects 100 BC episodes, runs 20,000 warmup updates
+and trains for 500,000 environment steps with batch size 256 and UTD 4.
+The Gaussian actor uses its mode for gating. The Flow actor samples one
+chunk using Gaussian noise and ten Euler steps.
+
+| Actor | Online actor objective | Q coefficient |
+|---|---|---|
+| Gaussian | `-(1 - b) * mean(Q) + b * NLL` | Derived from BC weight |
+| Flow | `-w * mean(Q) + b * FM` | Set with `--flow_q_weight` |
+
+Here `b = --bc_weight` is 0.3 in the launcher. Omitting `w` defaults to
+`1 - b`. Setting it to zero removes the actor's Q gradient while retaining
+critic updates and gating. During warmup the Flow actor matches collected
+actions. Online it matches frozen BC proposals, with squared velocity errors
+summed over 35 coordinates and averaged over the batch. The Q gradient
+passes through the Euler sampler.
+
+Each run writes `progress.jsonl` and checkpoints under `agent/`. Checkpoints
+are scheduled every 50,000 steps. Every 20,000 steps, 20 gated episodes use
+the evaluation seed `100000 + training seed`. Use `scheduled_steps` to align
+curves and `online_steps` for actual counts. The metric `bc_actions` measures
+the fraction of executed environment steps contributed by BC. Loss metrics
+sample the latest training update. See the [compatibility notes](docs/ROBOMIMIC_COMPATIBILITY.md)
+for shorter checks and implementation details.
 
 ## Installation
 

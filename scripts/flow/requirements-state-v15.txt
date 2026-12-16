@@ -1,0 +1,25 @@
+# Python 3.10. Install with the bundled robomimic package from the repo root.
+torch==2.9.0
+torchvision==0.24.0
+robosuite==1.5.1
+mujoco==3.2.3
+numpy==1.26.4
+scipy==1.15.3
+opencv-python==4.11.0.86
+numba==0.62.1
+egl-probe==1.0.2
+jax==0.4.33
+jaxlib==0.4.33
+flax==0.9.0
+chex==0.1.86
+distrax==0.1.2
+tensorflow-probability==0.25.0
+optax==0.1.5
+orbax-checkpoint==0.5.10
+tensorstore==0.1.76
+ml-dtypes==0.5.3
+gym==0.23.1
+overrides==7.7.0
+einops==0.8.1
+ml-collections==1.1.0
+wandb==0.21.4

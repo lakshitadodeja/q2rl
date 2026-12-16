@@ -17,6 +17,7 @@ from backend.common.typing import Batch, Data, Params, PRNGKey
 from backend.networks.actor_critic_nets import Critic, Policy, ensemblize, ValueCritic
 from backend.networks.lagrange import GeqLagrangeMultiplier
 from backend.networks.mlp import MLP
+from backend.networks.chunk_flow import ChunkVelocity
 from backend.agents.bc import BCAgent
 import optax
 import random
@@ -116,6 +117,56 @@ class Q2RLAgent_RS(flax.struct.PyTreeNode):
             train=train,
         )
 
+    def flow_velocity(self, obs, action, time, params):
+        return self.state.apply_fn(
+            {"params": params}, obs, action, time, name="actor", train=False
+        )
+
+    def flow_actions(self, obs, seed, params):
+        shape = (*obs.shape[:-1], self.config["flow_dim"])
+        initial = jnp.zeros(shape) if seed is None else jax.random.normal(seed, shape)
+        steps = self.config["flow_steps"]
+
+        def integrate(i, action):
+            time = jnp.full_like(action[..., :1], i / steps)
+            return action + self.flow_velocity(obs, action, time, params) / steps
+
+        return jnp.clip(jax.lax.fori_loop(0, steps, integrate, initial), -1., 1.)
+
+    def flow_loss(self, batch, params, rng, *, warmup):
+        obs = batch["observations"]
+        target = batch["actions" if warmup else "bc_actions"]
+        noise_key, time_key, sample_key, critic_key = jax.random.split(rng, 4)
+        noise = jax.random.normal(noise_key, target.shape)
+        time = jax.random.uniform(time_key, target[..., :1].shape)
+        point = noise + time * (target - noise)
+        velocity = self.flow_velocity(obs, point, time, params)
+        # Sum over the chunk coordinates before averaging over the batch.
+        matching = jnp.mean(jnp.sum((velocity - (target - noise)) ** 2, axis=-1))
+        if warmup:
+            return matching, {"actor_loss": matching, "flow_matching_loss": matching}
+
+        weight = self.config["bc_weight"]
+        weighted_fm = weight * matching
+        q_weight = self.config.get("flow_q_weight", 1 - weight)
+        if q_weight == 0:
+            return weighted_fm, {
+                "actor_loss": weighted_fm, "flow_matching_loss": matching,
+                "weighted_fm_loss": weighted_fm, "weighted_q_loss": jnp.zeros_like(matching),
+            }
+        # Differentiate through the Euler trajectory, keeping critic parameters fixed.
+        actions = self.flow_actions(obs, sample_key, params)
+        q = self.forward_critic(obs, actions, rng=critic_key).min(axis=0).mean()
+        weighted_q = -q_weight * q
+        loss = weighted_fm + weighted_q
+        return loss, {
+            "actor_loss": loss,
+            "flow_matching_loss": matching,
+            "predicted_q_actor": q,
+            "weighted_fm_loss": weighted_fm,
+            "weighted_q_loss": weighted_q,
+        }
+
     def forward_policy_and_sample(
         self,
         obs: Data,
@@ -125,7 +176,13 @@ class Q2RLAgent_RS(flax.struct.PyTreeNode):
         repeat=None,
     ):
         rng, sample_rng = jax.random.split(rng)
-        action_dist = self.forward_policy(obs, rng, grad_params=grad_params)#, train=False)
+        if self.config.get("flow_steps"):
+            if repeat:
+                obs = jnp.repeat(obs[:, None, :], repeat, axis=1)
+            actions = self.flow_actions(obs, sample_rng, grad_params or self.state.params)
+            # Entropy backup is disabled for this density-free actor.
+            return actions, jnp.zeros(actions.shape[:-1])
+        action_dist = self.forward_policy(obs, rng, grad_params=grad_params)
         if repeat:
             new_actions, log_pi = action_dist.sample_and_log_prob(
                 seed=sample_rng, sample_shape=repeat
@@ -249,7 +306,10 @@ class Q2RLAgent_RS(flax.struct.PyTreeNode):
     def qest_critic_loss_fn(self, batch, params: Params, rng: PRNGKey):
         """classes that inherit this class can change this function"""
 
-        target_q_bc = batch["mc_returns"] + batch["bc_probs"] + batch["bc_entropy"]
+        # Flow Matching BC uses the Monte Carlo value alone. Its log-density
+        # and entropy contributions to Q_BC are both fixed to zero.
+        target_q_bc = batch["mc_returns"]
+        zero = jnp.zeros((), dtype=target_q_bc.dtype)
         batch_size = batch["rewards"].shape[0]
         chex.assert_shape(target_q_bc, (batch_size,))
 
@@ -270,8 +330,8 @@ class Q2RLAgent_RS(flax.struct.PyTreeNode):
         info = {
             "critic_loss": critic_loss,
             "v" : jnp.mean(batch["mc_returns"]),
-            "log_probs": jnp.mean(batch["bc_probs"]),
-            "entropy": jnp.mean(batch["bc_entropy"]),
+            "log_probs": zero,
+            "entropy": zero,
             "predicted_qs": jnp.mean(predicted_qs),
             "target_qs": jnp.mean(target_qs),
         }
@@ -317,7 +377,7 @@ class Q2RLAgent_RS(flax.struct.PyTreeNode):
 
         target_q = (
             batch["rewards"]
-            + self.config["discount"] * batch["masks"] * target_next_min_q
+            + batch.get("discounts", self.config["discount"]) * batch["masks"] * target_next_min_q
         )
         chex.assert_shape(target_q, (batch_size,))
 
@@ -440,6 +500,14 @@ class Q2RLAgent_RS(flax.struct.PyTreeNode):
         return value_critic_loss, {"value_critic_loss": value_critic_loss}
 
     def loss_fns(self, batch, q_est: bool = False):
+        if self.config.get("flow_steps"):
+            critic = self.qest_critic_loss_fn if q_est else self.critic_loss_fn
+            return {
+                "actor": partial(self.flow_loss, batch, warmup=q_est),
+                "critic": partial(critic, batch),
+                "value": partial(self.value_loss_fn, batch),
+                "temperature": lambda params, rng: (jnp.array(0.), {}),
+            }
         if not q_est:
             return {
                 "critic": partial(self.critic_loss_fn, batch),
@@ -531,20 +599,23 @@ class Q2RLAgent_RS(flax.struct.PyTreeNode):
         Sample actions from the policy network, **using an external RNG** (or approximating the argmax by the mode).
         The internal RNG will not be updated.
         """
-        dist = self.forward_policy(observations,rng=seed, train=False)
-        if argmax:
-            assert seed is None, "Cannot specify seed when sampling deterministically"
-            return dist.mode(), None
-        else:
-            return dist.sample(seed=seed), None
-        
+        return self.policy_action(observations, seed, argmax), None
+
+    def policy_action(self, observations, seed, argmax):
+        if self.config.get("flow_steps"):
+            if not argmax and seed is None:
+                raise ValueError("Random Flow sampling requires an explicit PRNG key")
+            return self.flow_actions(observations, None if argmax else seed, self.state.params)
+        dist = self.forward_policy(observations, rng=seed, train=False)
+        return dist.mode() if argmax else dist.sample(seed=seed)
+
     @partial(jax.jit, static_argnames=("argmax", "log"))
     def sample_actions(
         self,
         observations: Data,
         bc_action: jnp.ndarray,
-        bc_log_prob: float,
-        bc_entropy: float,
+        bc_log_prob: Optional[float] = None,
+        bc_entropy: Optional[float] = None,
         *,
         seed: Optional[PRNGKey] = None,
         argmax: bool = False,
@@ -555,23 +626,20 @@ class Q2RLAgent_RS(flax.struct.PyTreeNode):
         Sample actions from the policy network, **using an external RNG** (or approximating the argmax by the mode).
         The internal RNG will not be updated.
         """
-        dist = self.forward_policy(observations,rng=seed, train=False)
-        if argmax: 
-            rl_action =  dist.mode()
-        else:
-            rl_action = dist.sample(seed=seed)
+        rl_action = self.policy_action(observations, seed, argmax)
         rl_q =  self.forward_critic(observations, rl_action, train=False).min(axis=0)
-        v = self.forward_value_critic(observations, train=False)
-        
-        bc_q =  v + bc_log_prob + bc_entropy
-        final_action = jnp.where((rl_q - bc_q)>0, rl_action, bc_action)
+        # The shared evaluator may still pass the two BC density fields.
+        # FMP's score is V_BC regardless of the supplied values.
+        bc_q = self.forward_value_critic(observations, train=False)
+        use_rl = rl_q > bc_q
+        final_action = jnp.where(use_rl, rl_action, bc_action)
 
         if log:
             info = {
                 "rl_q": jnp.mean(rl_q),
                 "bc_q": jnp.mean(bc_q),
-                "bc_entropy": jnp.mean(bc_entropy),
-                "bc_actions": jnp.mean((bc_q-rl_q>0))
+                "bc_entropy": jnp.zeros((), dtype=bc_q.dtype),
+                "bc_actions": jnp.mean(~use_rl),
             }
             return final_action, info
         else:
@@ -583,9 +651,7 @@ class Q2RLAgent_RS(flax.struct.PyTreeNode):
         critic_loss, critic_info = self.critic_loss_fn(
             batch, self.state.params, critic_rng
         )
-        policy_loss, policy_info = self.policy_loss_fn(
-            batch, self.state.params, actor_rng
-        )
+        _, policy_info = self.loss_fns(batch)["actor"](self.state.params, actor_rng)
 
         metrics = {**critic_info, **policy_info}
 
@@ -732,13 +798,19 @@ class Q2RLAgent_RS(flax.struct.PyTreeNode):
             }
 
         # Define networks
-        policy_def = Policy(
-            encoder=encoders["actor"],
-            network=MLP(**policy_network_kwargs),
-            action_dim=actions.shape[-1],
-            **policy_kwargs,
-            name="actor",
-        )
+        if kwargs.get("flow_steps"):
+            if encoder_def is not None or kwargs["flow_steps"] < 1:
+                raise ValueError("Flow requires state observations and positive integration steps")
+            kwargs.update(flow_dim=actions.shape[-1], backup_entropy=False)
+            policy_def = ChunkVelocity(MLP(**policy_network_kwargs), actions.shape[-1], name="actor")
+        else:
+            policy_def = Policy(
+                encoder=encoders["actor"],
+                network=MLP(**policy_network_kwargs),
+                action_dim=actions.shape[-1],
+                **policy_kwargs,
+                name="actor",
+            )
 
         value_def = ValueCritic(encoders["value"], MLP(**critic_network_kwargs))
 
