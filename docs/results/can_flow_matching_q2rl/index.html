@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Can epoch-18 Flow Matching + Q2RL results across seeds 10, 20, and 30, with mean and sample standard deviation learning curves.">
+  <title>Can results | Flow Matching + Q2RL</title>
+  <link rel="stylesheet" href="report.css?v=4">
+  <script src="series.js?v=4" defer></script>
+  <script src="report.js?v=4" defer></script>
+</head>
+<body>
+<main>
+  <nav aria-label="Report sections">
+    <span>Q2RL / RoboMimic Can</span>
+    <div><a href="#results">Results</a><a href="#checkpoints">Checkpoints</a><a href="#evaluations">Evaluations</a><a href="#setup">Setup</a></div>
+  </nav>
+  <header class="hero">
+    <div>
+      <h1>Flow Matching + Q2RL reaches 95% across three Can seeds</h1>
+      <p class="context">Low-dimensional observations · 200 demonstrations · seeds 10, 20, and 30</p>
+      <p class="lead">The frozen epoch-18 flow-matching policy succeeded in <strong>14 of 30</strong> screening rollouts. After 500k online steps with Q2RL, seeds 10, 20, and 30 succeeded in <strong>19, 18, and 20 of 20</strong> episodes, respectively.</p>
+    </div>
+    <dl class="readout" aria-label="Key results">
+      <div><dt>Frozen FMP · epoch 18</dt><dd>46.7%</dd><dd class="readout-note">14 of 30 screening rollouts</dd></div>
+      <div><dt>First Q2RL evaluation</dt><dd>60.0%</dd><dd class="readout-note">Mean at 20k · SD 13.2 pp</dd></div>
+      <div><dt>First 20/20 evaluation</dt><dd>180k</dd><dd class="readout-note">Online steps, seed 20</dd></div>
+      <div><dt>Final Q2RL evaluation</dt><dd>95.0%</dd><dd class="readout-note">Mean at 500k · SD 5.0 pp</dd></div>
+    </dl>
+  </header>
+
+  <section class="panel feature" id="results" aria-labelledby="success-title">
+    <h2 id="success-title">Evaluation success rate</h2>
+    <div class="chart" data-chart="success"></div>
+    <p class="caption">Curves show the mean across seeds 10, 20, and 30. Shading shows ±1 sample standard deviation across seeds at the same step. Each seed uses 20 episodes per online evaluation. The dashed reference line is the separate frozen FMP screening result.</p>
+  </section>
+  <div class="chart-grid">
+    <section class="panel" aria-labelledby="share-title">
+      <h2 id="share-title">FMP actions selected by Q2RL</h2>
+      <div class="chart" data-chart="share"></div>
+      <p class="caption">Share of evaluation steps using the FMP candidate action.</p>
+    </section>
+    <section class="panel" aria-labelledby="length-title">
+      <h2 id="length-title">Mean episode length</h2>
+      <div class="chart" data-chart="length"></div>
+      <p class="caption">Rollouts end on success or after 300 environment steps.</p>
+    </section>
+    <section class="panel" aria-labelledby="q-title">
+      <h2 id="q-title">Q scores during evaluation</h2>
+      <div class="chart" data-chart="q"></div>
+      <p class="caption">The gate compares the RL action’s critic score with the FMP value estimate, logged as <code>bc_q</code>.</p>
+    </section>
+    <section class="panel" aria-labelledby="return-title">
+      <h2 id="return-title">Mean evaluation return</h2>
+      <div class="chart" data-chart="return"></div>
+      <p class="caption">Average episode return under the evaluation reward.</p>
+    </section>
+  </div>
+
+  <section class="panel feature" aria-labelledby="warmup-title">
+    <h2 id="warmup-title">Q warmup critic loss</h2>
+    <div class="chart" data-chart="warmup"></div>
+    <p class="caption">Each seed has 41 records through 20k updates. The vertical axis is linear between −1 and 1 and logarithmic beyond that range, so the full mean ± SD band is visible.</p>
+  </section>
+
+  <section class="panel feature" id="checkpoints" aria-labelledby="checkpoint-title">
+    <h2 id="checkpoint-title">Choosing the base policy</h2>
+    <p>Each checkpoint was screened in 30 episodes with a 300-step limit, replanning every step and executing only the first action. The shaded band marks the original 50–60% target. Epoch 21 met that target. The online rerun used the earlier epoch-18 checkpoint.</p>
+    <div class="checkpoint-chart" role="list" aria-label="Checkpoint screening results">
+      <div class="checkpoint selected" role="listitem"><span>Epoch 18 <small>Used</small></span><div class="track" aria-hidden="true"><i style="--rate:46.6667%"></i></div><b>46.7% <small>(14/30)</small></b></div>
+      <div class="checkpoint" role="listitem"><span>Epoch 21</span><div class="track" aria-hidden="true"><i style="--rate:60%"></i></div><b>60.0% <small>(18/30)</small></b></div>
+      <div class="checkpoint" role="listitem"><span>Epoch 26</span><div class="track" aria-hidden="true"><i style="--rate:73.3333%"></i></div><b>73.3% <small>(22/30)</small></b></div>
+      <div class="checkpoint" role="listitem"><span>Epoch 30</span><div class="track" aria-hidden="true"><i style="--rate:80%"></i></div><b>80.0% <small>(24/30)</small></b></div>
+    </div>
+    <p class="caption">FMP training job 9447448 · Screening job 9540143</p>
+  </section>
+
+  <section class="panel feature" id="evaluations" aria-labelledby="eval-title">
+    <div class="section-heading">
+      <div><h2 id="eval-title">All recorded online evaluations</h2><p>75 evaluations across three seeds, from 20k to 500k steps.</p></div>
+      <label>Seed <select id="seed-filter"><option value="all">All seeds</option><option value="10">Seed 10</option><option value="20">Seed 20</option><option value="30">Seed 30</option></select></label>
+    </div>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Online evaluations">
+      <table>
+        <thead><tr><th scope="col">Online step</th><th scope="col">Seed</th><th scope="col">Success</th><th scope="col">FMP share</th><th scope="col">Mean return</th><th scope="col">Avg. length</th><th scope="col">RL Q</th><th scope="col">FMP value</th></tr></thead>
+        <tbody id="evaluation-rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel feature" aria-labelledby="runs-title">
+    <h2 id="runs-title">Runs</h2>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Training runs">
+      <table>
+        <thead><tr><th scope="col">Seed</th><th scope="col">Slurm job</th><th scope="col">Online steps</th><th scope="col">Final success</th><th scope="col">Final avg. length</th><th scope="col">Final FMP share</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">10</th><td>9543203</td><td>500,000</td><td>19 / 20</td><td>119.45 steps</td><td>57.43%</td></tr>
+          <tr><th scope="row">20</th><td>9881439</td><td>500,000</td><td>18 / 20</td><td>123.2 steps</td><td>50.61%</td></tr>
+          <tr><th scope="row">30</th><td>9881439</td><td>500,000</td><td>20 / 20</td><td>105.1 steps</td><td>42.58%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="caption">All three training runs reached 500k online steps and saved final checkpoints.</p>
+  </section>
+  <details class="panel feature" id="setup">
+    <summary>Experimental setup</summary>
+    <dl class="setup-list">
+      <div><dt>Environment</dt><dd>RoboSuite 1.5.1 · MuJoCo 3.2.3 · robomimic 0.5.0</dd></div>
+      <div><dt>Flow Matching</dt><dd>Full Can PH dataset with 200 demonstrations. The epoch-18 checkpoint uses 10 explicit Euler steps, two observation frames and a 16-step prediction horizon.</dd></div>
+      <div><dt>Q2RL</dt><dd>100 FMP rollouts and 20k warmup updates per seed. The policy replans each step and compares the first FMP action with the RL action. FMP runs in an isolated process. Seeds 20 and 30 shared one GPU in job 9881439. Evaluations run every 20k online steps, with 20 episodes and a 300-step horizon.</dd></div>
+    </dl>
+  </details>
+  <details class="panel feature" id="original">
+    <summary>Downloadable three-panel figure</summary>
+    <figure class="original-figure">
+      <img src="can-epoch18-final.png?v=4" alt="Can epoch 18 mean and sample standard deviation for success, return, and FMP action share across seeds 10, 20, and 30" width="2460" height="730" loading="lazy">
+    </figure>
+  </details>
+  <footer aria-label="Report downloads">
+    <a href="can-evaluation-statistics.csv" download>Evaluation mean and SD CSV</a>
+    <a href="can-warmup-statistics.csv" download>Warmup mean and SD CSV</a>
+    <a href="can-evaluations.csv?v=4" download="can-evaluations.csv">Per-seed evaluations CSV</a>
+    <a href="can-warmup.csv?v=4" download="can-warmup.csv">Per-seed warmup CSV</a>
+    <a href="evaluations.jsonl?v=4" download="evaluations.jsonl">Evaluation data (JSONL)</a>
+    <a href="can-epoch18-final.png?v=4" download="can-epoch18-final.png">Download PNG</a>
+    <a href="can-epoch18-final.svg?v=4" download="can-epoch18-final.svg">Download SVG</a>
+  </footer>
+  <noscript><p>Enable JavaScript to view the online charts and evaluation table. The three-panel figure and downloads are available above.</p></noscript>
+</main>
+</body>
+</html>

@@ -1,5 +1,6 @@
 # Copyright (c) 2026 Robotics and AI Institute LLC dba RAI Institute. All rights reserved.
 import os
+import collections
 from functools import partial
 
 import gym
@@ -14,18 +15,17 @@ from ml_collections import config_flags
 from backend.agents import agents
 from backend.common import wandb
 from backend.common.evaluation import evaluate_and_record_videos_q2rl_robosuite
-from backend.common.bc_consistent_query import consistent_query_bc
+from backend.common.robomimic_policy import RobomimicPolicyAdapter
+from backend.common.robomimic_obs import get_robomimic_obs_img as get_robomimic_obs
 from backend.common.wandb import WandBLogger
 from backend.data.replay_buffer import ReplayBuffer, ReplayBuffer_IBRL, ReplayBuffer_Q2RL
 from backend.utils.timer_utils import Timer
 import robomimic.utils.file_utils as FileUtils
 import robomimic.utils.torch_utils as TorchUtils
-import robomimic.utils.obs_utils as ObsUtils
 import robomimic.envs.env_base as EB
 import robomimic.utils.env_utils as EnvUtils
 from backend.envs.wrappers import RobosuiteImageWrapper
 
-import collections
 import pickle
 from copy import deepcopy
 
@@ -84,6 +84,7 @@ flags.DEFINE_string("demo_replay_path", None, "path to load the demo replay buff
 flags.DEFINE_integer("replay_buffer_capacity", int(2e6), "Replay buffer capacity")
 
 flags.DEFINE_bool("render", False, "Render the environment")
+flags.DEFINE_bool("record_video", True, "Record evaluation videos")
 flags.DEFINE_string("demo_path", None, "path to load the demo replay buffer from")
 flags.DEFINE_string("data_filter_key", None, "Key to filter data")
 flags.DEFINE_bool("get_demo_buffer", False, "Load demo trajs into demo buffer")
@@ -176,7 +177,9 @@ def main(_):
     finetune_env = RobosuiteImageWrapper(suite_env, reward_scale=FLAGS.reward_scale, reward_bias=FLAGS.reward_bias)
 
     ##Robosuite eval env 
-    _, ckpt_dict = FileUtils.policy_from_checkpoint(ckpt_path=FLAGS.resume_path_bc, device=torch_device, verbose=True)
+    eval_robomimic_agent, _ = FileUtils.policy_from_checkpoint(
+        ckpt_dict=ckpt_dict, device=torch_device, verbose=False
+    )
     eval_rm_env, _ = FileUtils.env_from_checkpoint(
     ckpt_dict=ckpt_dict, 
     render=FLAGS.render, 
@@ -196,27 +199,16 @@ def main(_):
     eval_env = RobosuiteImageWrapper(eval_suite_env, reward_scale=FLAGS.reward_scale, reward_bias=FLAGS.reward_bias)
 
     
-    def get_robomimic_obs(obs):
-        robomimic_obs = collections.OrderedDict()
-        robomimic_obs["robot0_eef_pos"] = obs["state"][:3]
-        robomimic_obs["robot0_eef_quat"] = obs["state"][3:7]
-        robomimic_obs["robot0_gripper_qpos"] = obs["state"][7:9]
-        robomimic_obs["agentview_image"] = obs["front"]
-        robomimic_obs["robot0_eye_in_hand_image"] = obs["wrist"]
-        robomimic_obs = ObsUtils.process_obs_dict(robomimic_obs)
-        return robomimic_obs
-    
-    # Drop-in for robomimic's ``RolloutPolicy.__call__(ob, log_prob=True)``.
-    def bc_query(ob, log_prob=True):
-        if not FLAGS.fix_logprob_entropy:
-            return robomimic_agent(ob=ob, log_prob=log_prob)
-        if not log_prob:
-            return robomimic_agent(ob=ob, log_prob=False)
-        return consistent_query_bc(
-            robomimic_agent, ob, old_gmm_entropy=FLAGS.old_gmm_entropy
-        )
+    bc_query = RobomimicPolicyAdapter(
+        robomimic_agent, fix_logprob_entropy=FLAGS.fix_logprob_entropy,
+        old_gmm_entropy=FLAGS.old_gmm_entropy, require_density=True,
+    )
+    eval_bc_query = RobomimicPolicyAdapter(
+        eval_robomimic_agent, fix_logprob_entropy=FLAGS.fix_logprob_entropy,
+        old_gmm_entropy=FLAGS.old_gmm_entropy, require_density=True,
+    )
 
-    robomimic_agent.start_episode()
+    bc_query.start_episode()
     observation, info = finetune_env.reset()
     action, log_prob, entropy = bc_query(ob=get_robomimic_obs(observation), log_prob=True)
 
@@ -306,6 +298,7 @@ def main(_):
         print("Getting rollouts")
         for _ in tqdm.tqdm(range(FLAGS.num_eval_rollouts)):
             observation, info = finetune_env.reset()
+            bc_query.start_episode()
             done = False
             truncated = False
             i=0
@@ -385,6 +378,7 @@ def main(_):
 
 
     observation, info = finetune_env.reset()
+    bc_query.start_episode()
     done = False
     sample_info = None
 
@@ -428,6 +422,7 @@ def main(_):
             observation = next_observation
             if done or truncated:
                 observation, info = finetune_env.reset()
+                bc_query.start_episode()
                 done = False
 
             if len(online_replay_buffer._allow_idxs) == 0:
@@ -454,13 +449,13 @@ def main(_):
                 policy_fn = partial(
                     agent.sample_actions, argmax=True, log=True
                 )
-                bc_fn = bc_query
+                bc_fn = eval_bc_query
 
                 eval_func = partial(
                     evaluate_and_record_videos_q2rl_robosuite,
                     clip_action=FLAGS.clip_action,
                     step_number=int(step - FLAGS.num_q_est_steps + (FLAGS.max_traj_length * FLAGS.num_eval_rollouts)),
-                    record_video=True if step % FLAGS.video_interval == 0 else False,
+                    record_video=FLAGS.record_video and step % FLAGS.video_interval == 0,
                     wandb_logger=wandb_logger,
                     img_obs=True
                 )

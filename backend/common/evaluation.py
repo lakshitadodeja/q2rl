@@ -11,46 +11,7 @@ import gym
 import numpy as np
 import wandb
 import cv2
-import collections
-import robomimic.utils.obs_utils as ObsUtils
-
-def get_robomimic_obs(obs):
-    """
-    Convert observation dict to RoboMimic observation format.
-    
-    Args:
-        obs: State observation array with EEF, gripper, and object info.
-        
-    Returns:
-        Processed RoboMimic observation dictionary.
-    """
-    robomimic_obs = collections.OrderedDict()
-    robomimic_obs["robot0_eef_pos"] = obs[:3]
-    robomimic_obs["robot0_eef_quat"] = obs[3:7]
-    robomimic_obs["robot0_gripper_qpos"] = obs[7:9]
-    robomimic_obs["object"] = obs[9:]
-    robomimic_obs = ObsUtils.process_obs_dict(robomimic_obs)
-    return robomimic_obs
-
-def get_robomimic_obs_img(obs):
-    """
-    Convert image + state observation to RoboMimic format.
-    
-    Args:
-        obs: Dictionary with 'state', 'front', and 'wrist' keys.
-        
-    Returns:
-        Processed RoboMimic observation dictionary.
-    """
-    robomimic_obs = collections.OrderedDict()
-    robomimic_obs["robot0_eef_pos"] = obs["state"][:3]
-    robomimic_obs["robot0_eef_quat"] = obs["state"][3:7]
-    robomimic_obs["robot0_gripper_qpos"] = obs["state"][7:9]
-
-    robomimic_obs["agentview_image"] = obs["front"]
-    robomimic_obs["robot0_eye_in_hand_image"] = obs["wrist"]
-    robomimic_obs = ObsUtils.process_obs_dict(robomimic_obs)
-    return robomimic_obs
+from backend.common.robomimic_obs import get_robomimic_obs, get_robomimic_obs_img
 
 def flatten(d, parent_key="", sep="."):
     """
@@ -405,6 +366,8 @@ def evaluate_and_record_videos_q2rl_robosuite(
     average_traj_length = 0
     for episode_idx in range(num_episodes):
         observation, info = env.reset()
+        if hasattr(bc_fn, "start_episode"):
+            bc_fn.start_episode()
         add_to(stats, flatten(info))
         done = False
         step_count = 0

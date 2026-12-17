@@ -374,6 +374,7 @@ def main(_):
         shared_encoder=False,
         **agent_kwargs,
         bc_weight = FLAGS.bc_weight,
+        use_bc_density=True,  # Q_BC = V + log pi + H (both 0 with --dp_bc_logprob=none)
     )
 
     
