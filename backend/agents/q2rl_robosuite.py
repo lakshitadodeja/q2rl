@@ -367,9 +367,13 @@ class Q2RLAgent_RS(flax.struct.PyTreeNode):
         chex.assert_shape(predicted_q, (batch_size,))
         chex.assert_shape(log_probs, (batch_size,))
 
-        nll_objective = -jnp.mean(
-            action_distributions.log_prob(jnp.clip(batch["bc_actions"], -0.99, 0.99))
-        )
+        bc_action_log_probs = action_distributions.log_prob(jnp.clip(batch["bc_actions"], -0.99, 0.99))
+        if "bc_valid" in batch:
+            # Q-chunking with overlapping windows: only some transitions have a BC proposal.
+            nll_objective = -jnp.sum(bc_action_log_probs * batch["bc_valid"]) / jnp.maximum(
+                jnp.sum(batch["bc_valid"]), 1.0)
+        else:
+            nll_objective = -jnp.mean(bc_action_log_probs)
        
         bc_weight = self.config["bc_weight"]
         actor_objective = predicted_q
@@ -575,6 +579,8 @@ class Q2RLAgent_RS(flax.struct.PyTreeNode):
                 "rl_q": jnp.mean(rl_q),
                 "bc_q": jnp.mean(bc_q),
                 "bc_entropy": jnp.mean(bc_entropy),
+                "bc_log_prob": jnp.mean(bc_log_prob),
+                "v": jnp.mean(v),
                 "bc_actions": jnp.mean((bc_q-rl_q>0))
             }
             return final_action, info
